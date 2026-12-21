@@ -114,6 +114,13 @@ pub fn run(background: bool, open_settings: bool) -> Result<()> {
     app.shell.send(Cmd::Quit);
     // Lets the tray icon disappear properly.
     std::thread::sleep(Duration::from_millis(120));
+    // Close what is still open and free the graphics device while the process is still intact.
+    drop(app.editors.take());
+    drop(app.pins.take());
+    drop(app.preview.take());
+    drop(app.settings_ui.take());
+    drop(app.history.take());
+    crate::render::release();
     Ok(())
 }
 

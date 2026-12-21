@@ -4,7 +4,9 @@ use crate::geom::RectI;
 use crate::winutil::*;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::*;
 use windows::core::GUID;
@@ -157,13 +159,18 @@ pub fn clean_temp() {
     }
 }
 
+/// A name that is not in use. Names given out earlier count as used, because their files may still be on the
+/// way: two quick screenshots must not end up in the same file.
 pub fn free_name(dir: &Path, base: &str, ext: &str) -> PathBuf {
+    static GIVEN: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let mut given = GIVEN.lock().unwrap_or_else(|e| e.into_inner());
     let mut p = dir.join(format!("{base}.{ext}"));
     let mut n = 2;
-    while p.exists() {
+    while p.exists() || given.contains(&p) {
         p = dir.join(format!("{base}_{n}.{ext}"));
         n += 1;
     }
+    given.insert(p.clone());
     p
 }
 
@@ -234,6 +241,15 @@ pub fn uninstall() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_screenshots_get_different_names() {
+        let dir = std::env::temp_dir().join("hdrsnap_names_test");
+        // Nothing is written in between, just like when both files are still being saved.
+        let names: BTreeSet<_> = (0..5).map(|_| free_name(&dir, "HDRSnap_x", "png")).collect();
+        assert_eq!(names.len(), 5);
+        assert!(names.contains(&dir.join("HDRSnap_x.png")) && names.contains(&dir.join("HDRSnap_x_5.png")));
+    }
 
     #[test]
     fn saves_loads_and_survives_damage() {

@@ -61,6 +61,12 @@ pub fn with_renderer<T>(f: impl FnOnce(&Renderer) -> Result<T>) -> Result<T> {
     })
 }
 
+/// Frees this thread's renderer. The main thread has to do this before the program ends, because graphics
+/// drivers crash when their devices are only released while Windows takes the process down.
+pub fn release() {
+    SHARED.with(|s| drop(s.take()));
+}
+
 type PatchKey = (u64, [i32; 4], u8, u32);
 const PATCH_BYTES: usize = 150_000_000;
 
