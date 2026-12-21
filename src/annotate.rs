@@ -346,7 +346,7 @@ impl Document {
             to.push(std::mem::replace(&mut self.content, c));
             self.content_revision += 1;
             if self.selected.is_some_and(|id| self.item(id).is_none()) {
-                self.selected = None;
+                self.select(None);
             }
             self.touch();
         }
@@ -365,6 +365,16 @@ impl Document {
         self.item(self.selected?)
     }
 
+    /// Shows the style of the selected item, or the tool's own style again when nothing is selected.
+    pub fn select(&mut self, id: Option<u64>) {
+        self.selected = id;
+        if let Some(i) = self.selected_item() {
+            self.style = i.style;
+        } else if self.tool != Tool::Select {
+            self.style = self.styles[style_group(self.tool)];
+        }
+    }
+
     fn sel_mut(&mut self) -> Option<&mut Item> {
         let id = self.selected?;
         self.content.items.iter_mut().find(|i| i.id == id)
@@ -374,8 +384,7 @@ impl Document {
         self.cancel_drag();
         self.tool = t;
         if t != Tool::Select {
-            self.selected = None;
-            self.style = self.styles[style_group(t)];
+            self.select(None);
         }
         self.touch();
     }
@@ -431,7 +440,8 @@ impl Document {
     }
 
     pub fn delete_selected(&mut self) {
-        if let Some(id) = self.selected.take() {
+        if let Some(id) = self.selected {
+            self.select(None);
             self.change(|c| c.items.retain(|i| i.id != id));
         }
     }
@@ -466,7 +476,7 @@ impl Document {
             if empty {
                 self.content.items.retain(|i| i.id != id);
                 self.undo.pop();
-                self.selected = None;
+                self.select(None);
                 self.touch();
                 return;
             }
@@ -479,7 +489,7 @@ impl Document {
             return;
         }
         if empty {
-            self.selected = None;
+            self.select(None);
             self.change(|c| c.items.retain(|i| i.id != id));
         } else {
             let old = self.content.clone();
@@ -506,7 +516,9 @@ impl Document {
         }
     }
 
+    /// New items look like the tool says, even if an item with another style was selected before.
     fn add(&mut self, shape: Shape) -> u64 {
+        self.style = self.styles[style_group(self.tool)];
         let id = self.next_id;
         self.next_id += 1;
         self.content.items.push(Item { id, shape, style: self.style, time: None });
@@ -517,29 +529,62 @@ impl Document {
         self.content.items.iter().filter_map(|i| if let Shape::Step { n, .. } = i.shape { Some(n) } else { None }).max().unwrap_or(0) + 1
     }
 
+    fn grab_handle(&mut self, p: Pt, slack: f32) -> bool {
+        let Some(i) = self.selected_item() else { return false };
+        let Some(h) = i.handles().iter().position(|h| (h.0 - p.0).hypot(h.1 - p.1) <= slack * 1.6) else { return false };
+        self.before = Some(self.content.clone());
+        self.drag = Drag::Handle(h);
+        true
+    }
+
+    /// Selects and moves what is under the pointer. The select tool does this, and Ctrl with every other tool.
+    pub fn grab(&mut self, p: Pt, slack: f32, ms: u32) {
+        self.cancel_drag();
+        if self.grab_handle(p, slack) {
+            return;
+        }
+        let hit = self.content.items.iter().rev().find(|i| i.visible_at(ms) && i.hit(p, slack)).map(|i| i.id);
+        self.select(hit);
+        if hit.is_some() {
+            self.before = Some(self.content.clone());
+            self.drag = Drag::Move { last: p };
+        }
+        self.touch();
+    }
+
+    fn text_at(&self, p: Pt, slack: f32, ms: u32) -> Option<u64> {
+        let hit = |i: &&Item| matches!(i.shape, Shape::Text { .. }) && i.visible_at(ms) && i.hit(p, slack);
+        self.content.items.iter().rev().find(hit).map(|i| i.id)
+    }
+
+    /// Second click of a double click: returns the text under the pointer, with every tool. Whatever the two
+    /// clicks did (a dot, a number, a tiny move) is taken back. `rev`: `revision_of_content` before the first one.
+    pub fn double_click(&mut self, p: Pt, slack: f32, ms: u32, rev: u64) -> Option<u64> {
+        let id = self.text_at(p, slack, ms)?;
+        self.cancel_drag();
+        if self.content_revision == rev + 1 {
+            self.undo();
+            self.redo.pop();
+        }
+        self.select(Some(id));
+        self.touch();
+        Some(id)
+    }
+
     /// `slack`: grab distance in image pixels, about 6 screen pixels. `ms`: current time in a recording.
     pub fn press(&mut self, p: Pt, slack: f32, ms: u32) -> Click {
-        self.cancel_drag();
-        let old = self.content.clone();
-        // Handles of the current selection work with every tool.
-        if let Some(i) = self.selected_item()
-            && let Some(h) = i.handles().iter().position(|h| (h.0 - p.0).hypot(h.1 - p.1) <= slack * 1.6)
-        {
-            self.before = Some(old);
-            self.drag = Drag::Handle(h);
+        if self.tool == Tool::Select {
+            self.grab(p, slack, ms);
             return Click::Nothing;
         }
+        self.cancel_drag();
+        // Handles of the current selection work with every tool.
+        if self.grab_handle(p, slack) {
+            return Click::Nothing;
+        }
+        let old = self.content.clone();
         let inside = (p.0.clamp(0.0, self.w), p.1.clamp(0.0, self.h));
         match self.tool {
-            Tool::Select => {
-                let hit = self.content.items.iter().rev().find(|i| i.visible_at(ms) && i.hit(p, slack)).map(|i| (i.id, i.style));
-                self.selected = hit.map(|h| h.0);
-                if let Some((_, style)) = hit {
-                    self.style = style;
-                    self.before = Some(old);
-                    self.drag = Drag::Move { last: p };
-                }
-            }
             Tool::Crop => {
                 if let Some(c) = self.content.crop {
                     if let Some(h) = rect_handles(&c).iter().position(|h| (h.0 - p.0).hypot(h.1 - p.1) <= slack * 1.8) {
@@ -556,15 +601,12 @@ impl Document {
             }
             Tool::Text => {
                 // Clicking existing text edits it.
-                let hit = self.content.items.iter().rev().find(|i| {
-                    matches!(i.shape, Shape::Text { .. }) && i.visible_at(ms) && i.hit(p, slack)
-                });
-                if let Some(i) = hit {
-                    let id = i.id;
-                    self.selected = Some(id);
+                if let Some(id) = self.text_at(p, slack, ms) {
+                    self.select(Some(id));
                     self.touch();
                     return Click::EditText(id);
                 }
+                self.select(None);
                 let h = text_px(self.style.size) * 1.33;
                 let id = self.add(Shape::Text { at: (p.0, p.1 - h / 2.0), text: String::new(), size: (0.0, h) });
                 self.selected = Some(id);
@@ -694,7 +736,7 @@ impl Document {
         if let Some(old) = self.before.take() {
             self.content = old;
             if self.selected.is_some_and(|id| self.item(id).is_none()) {
-                self.selected = None;
+                self.select(None);
             }
             self.touch();
         }
@@ -812,6 +854,80 @@ mod tests {
         assert_eq!(d.style.color, [9, 9, 9]);
         d.set_tool(Tool::Marker);
         assert_eq!(d.style.color, [1, 2, 3]);
+    }
+
+    fn with_text(tool: Tool) -> (Document, u64) {
+        let mut d = Document::new(800, 600);
+        d.set_tool(Tool::Text);
+        let Click::EditText(id) = d.press((50.0, 50.0), 4.0, 0) else { panic!() };
+        d.set_text(id, "Hello", (60.0, 30.0));
+        d.set_tool(tool);
+        (d, id)
+    }
+
+    #[test]
+    fn grabbing_moves_with_every_tool_and_keeps_the_tools_style() {
+        use Tool::*;
+        for tool in [Select, Arrow, Line, Box, Ellipse, Pen, Marker, Text, Step, Blur, Pixelate, Redact, Crop] {
+            let mut d = Document::new(800, 600);
+            draw(&mut d, Tool::Redact, (100.0, 100.0), (200.0, 150.0));
+            d.set_tool(tool);
+            let style = d.style;
+            d.grab((150.0, 120.0), 4.0, 0);
+            d.drag_to((180.0, 160.0), false);
+            d.release();
+            assert_eq!(d.tool, tool);
+            assert_eq!(d.content.items.len(), 1);
+            assert_eq!(d.content.items[0].bounds(), RectF::new(130.0, 140.0, 100.0, 50.0), "{tool:?}");
+            assert_eq!(d.style, d.content.items[0].style, "the moved item can be restyled");
+            // Nothing under the pointer: nothing is drawn, and the tool looks as before.
+            d.grab((500.0, 500.0), 4.0, 0);
+            d.drag_to((600.0, 600.0), false);
+            d.release();
+            assert_eq!((d.content.items.len(), d.selected, d.content.crop), (1, None, None));
+            assert!(tool == Select || d.style == style, "{tool:?}");
+            d.undo();
+            assert_eq!(d.content.items[0].bounds(), RectF::new(100.0, 100.0, 100.0, 50.0));
+        }
+        // Drawing right after moving uses the tool's style as well.
+        let mut d = Document::new(800, 600);
+        draw(&mut d, Tool::Redact, (100.0, 100.0), (200.0, 150.0));
+        d.set_tool(Tool::Box);
+        let red = d.style;
+        d.grab((150.0, 120.0), 4.0, 0);
+        d.release();
+        d.press((400.0, 400.0), 4.0, 0);
+        d.drag_to((500.0, 500.0), false);
+        d.release();
+        assert_eq!(d.content.items[1].style, red);
+    }
+
+    #[test]
+    fn double_click_edits_text_with_every_tool_and_leaves_no_marks() {
+        use Tool::*;
+        for tool in [Select, Arrow, Line, Box, Ellipse, Pen, Marker, Step, Blur, Pixelate, Redact, Crop] {
+            let (mut d, id) = with_text(tool);
+            let (before, steps) = (d.content.clone(), d.undo.len());
+            let rev = d.revision_of_content();
+            // The hand shakes a little during both clicks.
+            d.press((60.0, 50.0), 4.0, 0);
+            d.drag_to((61.0, 51.0), false);
+            d.release();
+            d.press((61.0, 50.0), 4.0, 0);
+            d.drag_to((60.0, 51.0), false);
+            assert_eq!(d.double_click((61.0, 50.0), 4.0, 0, rev), Some(id), "{tool:?}");
+            d.release();
+            assert_eq!(d.content, before, "{tool:?}");
+            assert_eq!((d.undo.len(), d.can_redo(), d.selected, d.tool), (steps, false, Some(id), tool), "{tool:?}");
+        }
+        let (mut d, _) = with_text(Step);
+        let rev = d.revision_of_content();
+        d.press((400.0, 400.0), 4.0, 0);
+        d.release();
+        d.press((400.0, 400.0), 4.0, 0);
+        assert_eq!(d.double_click((400.0, 400.0), 4.0, 0, rev), None);
+        d.release();
+        assert_eq!(d.content.items.len(), 3, "away from text both clicks count as usual");
     }
 
     #[test]

@@ -6,6 +6,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
@@ -25,6 +26,11 @@ pub fn cursor_pos() -> (i32, i32) {
         let _ = GetCursorPos(&mut p);
     }
     (p.x, p.y)
+}
+
+/// The double click speed from the Windows mouse settings.
+pub fn double_click_time() -> std::time::Duration {
+    std::time::Duration::from_millis(unsafe { GetDoubleClickTime() } as u64)
 }
 
 /// Visible bounds without the invisible resize border and shadow.

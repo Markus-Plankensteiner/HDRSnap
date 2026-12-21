@@ -76,6 +76,16 @@ const TOOL_KEYS: &str = "valbephtnuxrc";
 const SPEEDS: [f64; 4] = [0.5, 1.0, 1.5, 2.0];
 const SCALES: [f32; 3] = [1.0, 0.75, 0.5];
 
+/// A left click, kept to recognize double clicks.
+#[derive(Clone, Copy)]
+struct Press {
+    at: Pt,
+    when: Instant,
+    /// Content revision before the first of the two clicks.
+    rev: u64,
+    second: bool,
+}
+
 struct State {
     doc: Document,
     media: Media,
@@ -88,6 +98,7 @@ struct State {
     typing: Option<u64>,
     /// Ignore mouse input until the button is released, after a click that only ended text input.
     swallow: bool,
+    click: Option<Press>,
     time_ms: u32,
     playing: bool,
     last_tick: Instant,
@@ -141,6 +152,7 @@ impl Editor {
                 fit: true,
                 panning: None,
                 typing: None,
+                click: None,
                 swallow: false,
                 time_ms: 0,
                 playing: false,
@@ -231,7 +243,7 @@ impl Editor {
             ed.zoom_center(1.0 / z);
         });
         on!(on_resized, |ed| ed.layout());
-        on!(on_mouse, |ed, kind, button, x, y, shift| ed.mouse(kind, button, x, y, shift));
+        on!(on_mouse, |ed, kind, button, x, y, shift, ctrl| ed.mouse(kind, button, (x, y), shift, ctrl));
         on!(on_wheel, |ed, x, y, dx, dy, ctrl, shift| ed.wheel((x, y), (dx, dy), ctrl, shift));
         on!(on_text_edited, |_ed, _t| {});
         on!(on_text_done, |ed, _t| ed.commit_text());
@@ -274,7 +286,15 @@ impl Editor {
         });
         on!(on_cancel_export, |ed| ed.cancel.borrow().store(true, Relaxed));
         let weak = Rc::downgrade(self);
-        ui.on_key(move |t, ctrl, shift| weak.upgrade().is_some_and(|ed| ed.key(&t, ctrl, shift)));
+        ui.on_key(move |t, ctrl, shift| {
+            let Some(ed) = weak.upgrade() else { return false };
+            let used = ed.key(&t, ctrl, shift);
+            if used {
+                // A command between two clicks separates them. Holding Ctrl or Shift is not a command.
+                ed.st.borrow_mut().click = None;
+            }
+            used
+        });
         on!(on_answer, |ed, a| {
             ed.ui.set_question("".into());
             match a {
@@ -499,17 +519,28 @@ impl Editor {
 
     // ---- input
 
-    fn mouse(self: &Rc<Self>, kind: i32, button: i32, x: f32, y: f32, shift: bool) {
+    fn mouse(self: &Rc<Self>, kind: i32, button: i32, at: Pt, shift: bool, ctrl: bool) {
         let k = self.ui.window().scale_factor();
-        let c = (x * k, y * k);
-        if kind == 0 && self.st.borrow().typing.is_some() {
-            // This click only ends text input.
+        let c = (at.0 * k, at.1 * k);
+        let typing = kind == 0 && self.st.borrow().typing.is_some();
+        if typing {
             self.commit_text();
-            self.st.borrow_mut().swallow = true;
-            return;
         }
         let (cw, ch) = self.canvas_size();
         let mut s = self.st.borrow_mut();
+        // Moving away ends a possible double click, so quick strokes from the same spot stay strokes.
+        let last = s.click.filter(|l| (l.at.0 - c.0).abs().max((l.at.1 - c.1).abs()) <= 4.0 * k);
+        s.click = last;
+        if kind == 0 {
+            let last = last.filter(|l| !l.second && l.when.elapsed() <= winutil::double_click_time());
+            let rev = last.map_or(s.doc.revision_of_content(), |l| l.rev);
+            s.click = (button == 0).then_some(Press { at: c, when: Instant::now(), rev, second: last.is_some() });
+        }
+        if typing && !ctrl {
+            // This click only ends text input.
+            s.swallow = true;
+            return;
+        }
         if s.swallow {
             s.swallow = kind != 2;
             return;
@@ -519,8 +550,15 @@ impl Editor {
             (0, 0) => {
                 let slack = 6.0 * k / s.zoom;
                 let ms = s.time_ms;
-                match s.doc.press(p, slack, ms) {
+                let click = if ctrl {
+                    s.doc.grab(p, slack, ms);
+                    Click::Nothing
+                } else {
+                    s.doc.press(p, slack, ms)
+                };
+                match click {
                     Click::EditText(id) => {
+                        s.click = None;
                         drop(s);
                         self.start_typing(id);
                         return;
@@ -541,7 +579,18 @@ impl Editor {
                     return;
                 }
             }
-            (_, 0) => s.doc.release(),
+            (_, 0) => {
+                if let Some(l) = s.click.filter(|l| l.second) {
+                    s.click = None;
+                    let (slack, ms) = (6.0 * k / s.zoom, s.time_ms);
+                    if let Some(id) = s.doc.double_click(p, slack, ms, l.rev) {
+                        drop(s);
+                        self.start_typing(id);
+                        return;
+                    }
+                }
+                s.doc.release();
+            }
             _ => s.panning = None,
         }
         drop(s);
@@ -593,9 +642,11 @@ impl Editor {
             let m = with_renderer(|r| Ok(r.measure(&text, size))).unwrap_or_default();
             s.doc.set_text(id, &text, m);
             if s.doc.item(id).is_some() {
-                // Lets the user move the new text right away.
-                s.doc.set_tool(Tool::Select);
-                s.doc.selected = Some(id);
+                if s.doc.tool == Tool::Text {
+                    // Lets the user move the new text right away.
+                    s.doc.set_tool(Tool::Select);
+                }
+                s.doc.select(Some(id));
             }
         }
         self.ui.invoke_focus_canvas();
@@ -636,7 +687,7 @@ impl Editor {
         } else if is(Key::Escape) {
             self.edit(|s| {
                 s.doc.cancel_drag();
-                s.doc.selected = None;
+                s.doc.select(None);
             });
         } else if is(Key::LeftArrow) {
             self.edit(|s| s.doc.nudge(-step, 0.0));

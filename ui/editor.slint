@@ -79,7 +79,8 @@ export component EditorWindow inherits Window {
     callback zoom-actual;
     callback resized;
     // kind: 0 down, 1 move, 2 up. button: 0 left, 1 middle or right
-    callback mouse(int, int, length, length, bool);
+    // The last two: Shift and Ctrl.
+    callback mouse(int, int, length, length, bool, bool);
     callback wheel(length, length, length, length, bool, bool);
     callback text-done(string);
     callback text-edited(string);
@@ -127,7 +128,7 @@ export component EditorWindow inherits Window {
                     Rectangle { horizontal-stretch: 1; }
                     VerticalLayout { alignment: center; HorizontalLayout { spacing: 2px;
                         for t in [
-                            { id: 0, icon: Icons.select, tip: "Select and move (V)" },
+                            { id: 0, icon: Icons.select, tip: "Select and move (V, or hold Ctrl)" },
                             { id: 1, icon: Icons.arrow, tip: "Arrow (A)" },
                             { id: 2, icon: Icons.line, tip: "Line (L)" },
                             { id: 3, icon: Icons.box, tip: "Box (B)" },
@@ -240,15 +241,17 @@ export component EditorWindow inherits Window {
                     image-rendering: pixelated;
                 }
                 ta := TouchArea {
-                    mouse-cursor: root.cursor;
+                    property <bool> ctrl;
+                    mouse-cursor: self.ctrl ? MouseCursor.move : root.cursor;
                     pointer-event(e) => {
+                        self.ctrl = e.modifiers.control;
                         if (e.kind == PointerEventKind.down) {
                             keys.focus();
-                            root.mouse(0, e.button == PointerEventButton.left ? 0 : 1, self.mouse-x, self.mouse-y, e.modifiers.shift);
+                            root.mouse(0, e.button == PointerEventButton.left ? 0 : 1, self.mouse-x, self.mouse-y, e.modifiers.shift, e.modifiers.control);
                         } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
-                            root.mouse(2, e.button == PointerEventButton.left ? 0 : 1, self.mouse-x, self.mouse-y, e.modifiers.shift);
+                            root.mouse(2, e.button == PointerEventButton.left ? 0 : 1, self.mouse-x, self.mouse-y, e.modifiers.shift, e.modifiers.control);
                         } else if (e.kind == PointerEventKind.move) {
-                            root.mouse(1, 0, self.mouse-x, self.mouse-y, e.modifiers.shift);
+                            root.mouse(1, 0, self.mouse-x, self.mouse-y, e.modifiers.shift, e.modifiers.control);
                         }
                     }
                     scroll-event(e) => {

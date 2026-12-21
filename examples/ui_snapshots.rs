@@ -40,6 +40,14 @@ fn drag(w: &slint::Window, a: (f32, f32), b: (f32, f32)) {
     w.dispatch_event(E::PointerReleased { position: p(b), button: B::Left });
 }
 
+/// A click without any movement.
+fn click(w: &slint::Window, at: (f32, f32)) {
+    let position = P::new(at.0, at.1);
+    w.dispatch_event(E::PointerMoved { position });
+    w.dispatch_event(E::PointerPressed { position, button: B::Left });
+    w.dispatch_event(E::PointerReleased { position, button: B::Left });
+}
+
 fn key(w: &slint::Window, t: &str) {
     w.dispatch_event(E::KeyPressed { text: t.into() });
     w.dispatch_event(E::KeyReleased { text: t.into() });
@@ -154,8 +162,16 @@ fn main() -> anyhow::Result<()> {
     // The box that was just drawn has to be in the pinned version.
     let pinned: Rc<RefCell<Option<Media>>> = Default::default();
     let p2 = pinned.clone();
-    *g.on_pin.borrow_mut() = Some(Box::new(move |m| *p2.borrow_mut() = Some(m)));
-    step!(50, [g], { g.ui.invoke_pin() });
+    let since = Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let started = since.clone();
+    *g.on_pin.borrow_mut() = Some(Box::new(move |m| {
+        println!("info   pinning took {} ms", since.get().elapsed().as_millis());
+        *p2.borrow_mut() = Some(m);
+    }));
+    step!(50, [g, started], {
+        started.set(std::time::Instant::now());
+        g.ui.invoke_pin();
+    });
     step!(1500, [pinned], {
         let red = |f: &Frames, ms: u32| {
             let i = f.get(f.at(ms));
@@ -196,6 +212,85 @@ fn main() -> anyhow::Result<()> {
             None => println!("FAIL  no GIF saved, message: {}", g.ui.get_toast()),
         }
         let _ = g.ui.hide();
+    });
+
+    // ---- Ctrl moves with every tool, a double click edits text with every tool
+    let m = quietly(|| Editor::new(Media::Image(Arc::new(picture.clone())), None, settings.clone()))?;
+    off(m.ui.window(), Some((1240.0, 780.0)));
+    m.ui.show()?;
+    let check = |ok: bool, what: String| println!("{}  {what}", if ok { "ok   " } else { "FAIL " });
+    const EMPTY: (f32, f32) = (200.0, 740.0);
+    // Where the text is on the canvas, seen from the text field that opens on it.
+    let place = Rc::new(std::cell::Cell::new((0.0f32, 0.0f32)));
+    let ctrl = |w: &slint::Window, down: bool| {
+        let text: slint::SharedString = slint::platform::Key::Control.into();
+        w.dispatch_event(if down { E::KeyPressed { text } } else { E::KeyReleased { text } });
+    };
+    step!(200, [m], {
+        key(m.ui.window(), "t");
+        click(m.ui.window(), (500.0, 300.0));
+    });
+    step!(150, [m, place], {
+        for c in "Hello".chars() {
+            key(m.ui.window(), &c.to_string());
+        }
+        place.set((m.ui.get_text_x(), m.ui.get_text_y()));
+        click(m.ui.window(), EMPTY);
+    });
+    step!(150, [m], {
+        let w = m.ui.window();
+        key(w, "b");
+        ctrl(w, true);
+        // Windows repeats a key that is held down.
+        ctrl(w, true);
+        drag(w, (520.0, 300.0), (720.0, 420.0));
+        check(m.ui.get_tool() == 3 && m.ui.get_has_selection() && !m.ui.get_typing(), format!("Ctrl moves a text, the box tool stays (tool {})", m.ui.get_tool()));
+        drag(w, (300.0, 200.0), (400.0, 260.0));
+        check(!m.ui.get_has_selection(), "Ctrl on an empty spot draws nothing".into());
+        ctrl(w, false);
+        click(w, (720.0, 420.0));
+        click(w, (720.0, 420.0));
+    });
+    step!(150, [m, place, snap], {
+        let (a, b) = (place.get(), (m.ui.get_text_x(), m.ui.get_text_y()));
+        let moved = (b.0 - a.0, b.1 - a.1);
+        check(m.ui.get_typing() && m.ui.get_text_value() == "Hello", format!("double click opens the text: \"{}\"", m.ui.get_text_value()));
+        check((moved.0 - 200.0).abs() < 1.5 && (moved.1 - 120.0).abs() < 1.5, format!("it was moved by {:.0}, {:.0} (expected 200, 120)", moved.0, moved.1));
+        snap(m.ui.window(), "editor_double_click.png");
+        for c in "Bye".chars() {
+            key(m.ui.window(), &c.to_string());
+        }
+        click(m.ui.window(), EMPTY);
+    });
+    step!(150, [m], {
+        check(!m.ui.get_typing() && m.ui.get_tool() == 3, "the box tool stays after editing".into());
+        // Quick strokes from the same spot are strokes.
+        let w = m.ui.window();
+        key(w, "p");
+        drag(w, (720.0, 420.0), (760.0, 460.0));
+        drag(w, (720.0, 420.0), (760.0, 380.0));
+        check(!m.ui.get_typing(), "quick pen strokes on a text do not open it".into());
+        m.ui.invoke_undo();
+        m.ui.invoke_undo();
+        // Numbers are placed with a single click, so a double click has to take that one back.
+        key(w, "n");
+        click(w, (720.0, 420.0));
+        click(w, (720.0, 420.0));
+    });
+    step!(150, [m], {
+        check(m.ui.get_typing() && m.ui.get_text_value() == "Bye", format!("double click with the number tool opens \"{}\"", m.ui.get_text_value()));
+        click(m.ui.window(), EMPTY);
+    });
+    step!(150, [m, snap], {
+        snap(m.ui.window(), "editor_ctrl.png");
+        // Placed, moved, retyped: nothing else may be left to undo.
+        let mut n = 0;
+        while m.ui.get_can_undo() && n < 50 {
+            m.ui.invoke_undo();
+            n += 1;
+        }
+        check(n == 3, format!("{n} undo steps (expected 3)"));
+        let _ = m.ui.hide();
     });
 
     // ---- closing with unsaved changes
@@ -269,5 +364,6 @@ fn main() -> anyhow::Result<()> {
     });
     run(steps);
     slint::run_event_loop_until_quit()?;
+    hdrsnap::render::release();
     Ok(())
 }

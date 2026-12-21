@@ -24,9 +24,10 @@ R the last area. G switches between picture and GIF, C copies the color under th
 pointer by one pixel (with Shift by ten), Esc closes.
 
 **In the editor:** V select, A arrow, L line, B box, E ellipse, P pen, H highlighter, T text, N numbered step,
-U blur, X pixelate, R solid bar, C crop. Shift keeps shapes even. Ctrl+Z and Ctrl+Y undo and redo, Ctrl+D
-duplicates, Ctrl+C copies, Ctrl+S saves, Ctrl+Shift+S saves under a new name, Space plays a GIF. The mouse wheel
-zooms, the right or middle button moves the picture.
+U blur, X pixelate, R solid bar, C crop. Hold Ctrl and drag to move something without changing the tool. Double
+click a text to edit it. Shift keeps shapes even. Ctrl+Z and Ctrl+Y undo and redo, Ctrl+D duplicates, Ctrl+C
+copies, Ctrl+S saves, Ctrl+Shift+S saves under a new name, Space plays a GIF. The mouse wheel zooms, the right or
+middle button moves the picture.
 
 **On a pinned picture:** drag to move, wheel to resize, Ctrl + wheel for transparency, double click to edit,
 right click or Esc to close.
