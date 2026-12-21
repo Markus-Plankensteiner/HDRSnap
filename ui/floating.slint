@@ -1,0 +1,180 @@
+import { Theme, Icons, Icon, IconButton, Btn, TipLayer } from "theme.slint";
+
+component Small inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> enabled: true;
+    out property <bool> hover: t.has-hover;
+    callback clicked;
+    horizontal-stretch: 1;
+    border-radius: 7px;
+    opacity: enabled ? 1 : 0.4;
+    background: t.has-hover && enabled ? Theme.hover : Theme.raised;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 5px;
+        VerticalLayout { alignment: center; Icon { d: root.icon; size: 14px; } }
+        Text { text: root.text; color: Theme.text; font-size: 12px; vertical-alignment: center; }
+    }
+    t := TouchArea { mouse-cursor: pointer; clicked => { if (root.enabled) { root.clicked(); } } }
+}
+
+// Shown in the corner right after a capture.
+export component PreviewWindow inherits Window {
+    title: "HDRSnap preview";
+    no-frame: true;
+    always-on-top: true;
+    width: 300px;
+    height: 226px;
+    background: Theme.panel;
+    default-font-family: Theme.font;
+    default-font-size: 12.5px;
+    in property <image> picture;
+    in property <string> status;
+    in property <bool> gif;
+    in property <float> progress: -1;
+    in property <bool> ready: true;
+    out property <bool> hovered: all.has-hover || b1.hover || b2.hover || b3.hover || b4.hover;
+    callback edit;
+    callback copy;
+    callback save;
+    callback pin;
+    callback dismiss;
+
+    Rectangle { border-width: 1px; border-color: Theme.line; border-radius: 8px; }
+    all := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.edit(); }
+    }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 6px;
+            clip: true;
+            background: #101115;
+            Image { width: 100%; height: 100%; source: root.picture; image-fit: contain; }
+            if root.gif: Rectangle {
+                x: 6px;
+                y: 6px;
+                width: 34px;
+                height: 18px;
+                border-radius: 4px;
+                background: Theme.danger;
+                Text { text: "GIF"; font-size: 11px; font-weight: 700; color: white; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            if root.progress >= 0: Rectangle {
+                x: 0;
+                y: parent.height - 4px;
+                height: 4px;
+                width: parent.width * root.progress;
+                background: Theme.accent;
+            }
+        }
+        Text { text: root.status; color: Theme.muted; overflow: elide; height: 16px; }
+        HorizontalLayout {
+            height: 30px;
+            spacing: 6px;
+            b1 := Small { icon: Icons.pen; text: "Edit"; clicked => { root.edit(); } }
+            b2 := Small { icon: Icons.save; text: "Save"; enabled: root.ready; clicked => { root.save(); } }
+            b3 := Small { icon: Icons.pin; text: "Pin"; clicked => { root.pin(); } }
+            b4 := Small { icon: Icons.close; text: "Close"; clicked => { root.dismiss(); } }
+        }
+    }
+}
+
+// A picture that stays on top of other windows.
+export component PinWindow inherits Window {
+    title: "HDRSnap pin";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    in property <image> picture;
+    in property <float> fade: 1;
+    callback close-pin;
+    callback copy;
+    callback edit;
+    callback drag-start;
+    callback drag;
+    callback wheel(float, bool);
+    callback key(string, bool) -> bool;
+    forward-focus: f;
+    f := FocusScope {
+        key-pressed(e) => { return root.key(e.text, e.modifiers.control) ? accept : reject; }
+    }
+    Image { width: 100%; height: 100%; source: root.picture; image-fit: fill; opacity: root.fade; }
+    Rectangle { border-width: 1px; border-color: ta.has-hover ? Theme.accent : #00000060; }
+    ta := TouchArea {
+        mouse-cursor: move;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { f.focus(); root.drag-start(); }
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) { root.close-pin(); }
+        }
+        moved => { if (self.pressed) { root.drag(); } }
+        double-clicked => { root.edit(); }
+        scroll-event(e) => { root.wheel(e.delta-y / 1px, e.modifiers.control); return accept; }
+    }
+    if (ta.has-hover || h1.has-hover) && root.width > 130px && root.height > 50px: Rectangle {
+        x: root.width - self.width - 6px;
+        y: 6px;
+        width: 112px;
+        height: 38px;
+        border-radius: 9px;
+        background: Theme.panel;
+        HorizontalLayout {
+            padding: 1px;
+            alignment: center;
+            IconButton { icon: Icons.pen; icon-size: 15px; clicked => { root.edit(); } }
+            IconButton { icon: Icons.copy; icon-size: 15px; clicked => { root.copy(); } }
+            IconButton { icon: Icons.close; icon-size: 15px; clicked => { root.close-pin(); } }
+        }
+    }
+    h1 := TouchArea { width: 0px; height: 0px; }
+}
+
+// Countdown and recording controls below the recorded area.
+export component RecorderBar inherits Window {
+    title: "HDRSnap recording";
+    no-frame: true;
+    always-on-top: true;
+    width: 268px;
+    height: 48px;
+    background: Theme.panel;
+    default-font-family: Theme.font;
+    in property <int> countdown: 0;
+    in property <string> time: "0:00";
+    in property <string> note;
+    in property <bool> can-stop: true;
+    callback stop;
+    callback cancel;
+    Rectangle { border-width: 1px; border-color: Theme.line; border-radius: 8px; }
+    HorizontalLayout {
+        padding: 7px;
+        padding-left: 14px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: root.countdown > 0 ? #ffb454 : Theme.danger;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.countdown > 0 ? root.note + root.countdown + "..." : root.time;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+        if root.countdown == 0 && root.can-stop: Btn { text: "Stop"; icon: Icons.stop; primary: true; clicked => { root.stop(); } }
+        Btn { text: "Cancel"; clicked => { root.cancel(); } }
+    }
+}

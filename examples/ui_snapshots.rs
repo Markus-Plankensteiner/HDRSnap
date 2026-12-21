@@ -1,0 +1,273 @@
+//! Opens every window far off screen without taking focus, drives the editor with simulated mouse and
+//! keyboard input, saves pictures of all of it, and checks the files the editor writes.
+//! Usage: ui_snapshots <picture.png> <output folder>
+
+use hdrsnap::editor::{Editor, Media};
+use hdrsnap::frames::Frames;
+use hdrsnap::image8::Image8;
+use hdrsnap::settings::Settings;
+use hdrsnap::ui::*;
+use slint::platform::{PointerEventButton as B, WindowEvent as E};
+use slint::{ComponentHandle, LogicalPosition as P, LogicalSize, ModelRc, PhysicalPosition, Timer, VecModel};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+type Step = Box<dyn FnOnce()>;
+
+fn run(mut steps: std::collections::VecDeque<(u64, Step)>) {
+    match steps.pop_front() {
+        Some((wait, f)) => Timer::single_shot(Duration::from_millis(wait), move || {
+            f();
+            run(steps)
+        }),
+        None => {
+            let _ = slint::quit_event_loop();
+        }
+    }
+}
+
+fn drag(w: &slint::Window, a: (f32, f32), b: (f32, f32)) {
+    let p = |x: (f32, f32)| P::new(x.0, x.1);
+    w.dispatch_event(E::PointerMoved { position: p(a) });
+    w.dispatch_event(E::PointerPressed { position: p(a), button: B::Left });
+    for i in 1..=12 {
+        let t = i as f32 / 12.0;
+        w.dispatch_event(E::PointerMoved { position: P::new(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t + (t * 6.28).sin() * 10.0 * (1.0 - t)) });
+    }
+    w.dispatch_event(E::PointerReleased { position: p(b), button: B::Left });
+}
+
+fn key(w: &slint::Window, t: &str) {
+    w.dispatch_event(E::KeyPressed { text: t.into() });
+    w.dispatch_event(E::KeyReleased { text: t.into() });
+}
+
+fn off(w: &slint::Window, size: Option<(f32, f32)>) {
+    if let Some(s) = size {
+        w.set_size(LogicalSize::new(s.0, s.1));
+    }
+    w.set_position(PhysicalPosition::new(-30000, -30000));
+}
+
+fn main() -> anyhow::Result<()> {
+    hdrsnap::capture::init_process();
+    let mut args = std::env::args().skip(1);
+    let picture = Image8::load_png(&PathBuf::from(args.next().unwrap()))?;
+    let out = PathBuf::from(args.next().unwrap());
+    let saved = out.join("saved");
+    std::fs::create_dir_all(&saved)?;
+    for f in std::fs::read_dir(&saved)?.flatten() {
+        std::fs::remove_file(f.path())?;
+    }
+    init_backend()?;
+    let settings = Rc::new(RefCell::new(Settings { folder: saved.clone(), ..Default::default() }));
+    let mut steps: std::collections::VecDeque<(u64, Step)> = Default::default();
+    let snap = {
+        let out = out.clone();
+        move |w: &slint::Window, name: &str| match snapshot(w).and_then(|i| i.save_png(&out.join(name))) {
+            Ok(()) => println!("ok    {name}"),
+            Err(e) => println!("FAIL  {name}: {e:#}"),
+        }
+    };
+    macro_rules! step {
+        ($wait:expr, [$($c:ident),*], $b:block) => {{ $(let $c = $c.clone();)* steps.push_back(($wait, Box::new(move || $b))); }};
+    }
+
+    // ---- still picture
+    let ed = quietly(|| Editor::new(Media::Image(Arc::new(picture.clone())), None, settings.clone()))?;
+    off(ed.ui.window(), Some((1240.0, 780.0)));
+    ed.ui.show()?;
+    step!(400, [ed], {
+        let w = ed.ui.window();
+        for (tool, a, b) in [
+            ("a", (420.0, 420.0), (300.0, 300.0)),
+            ("b", (640.0, 200.0), (900.0, 330.0)),
+            ("e", (620.0, 400.0), (780.0, 480.0)),
+            ("h", (330.0, 560.0), (560.0, 560.0)),
+            ("p", (820.0, 420.0), (1000.0, 520.0)),
+            ("u", (300.0, 640.0), (480.0, 700.0)),
+            ("x", (520.0, 640.0), (700.0, 700.0)),
+            ("r", (740.0, 640.0), (900.0, 700.0)),
+            ("l", (940.0, 640.0), (1050.0, 700.0)),
+        ] {
+            key(w, tool);
+            drag(w, a, b);
+        }
+        key(w, "n");
+        drag(w, (560.0, 180.0), (560.0, 180.0));
+        drag(w, (560.0, 240.0), (560.0, 240.0));
+        key(w, "t");
+        drag(w, (700.0, 540.0), (700.0, 540.0));
+    });
+    step!(200, [ed], {
+        for c in "Look here!".chars() {
+            key(ed.ui.window(), &c.to_string());
+        }
+    });
+    step!(200, [ed, snap], { snap(ed.ui.window(), "editor_typing.png") });
+    step!(50, [ed], { drag(ed.ui.window(), (200.0, 750.0), (200.0, 750.0)) });
+    step!(200, [ed, snap], { snap(ed.ui.window(), "editor.png") });
+    step!(50, [ed], { ed.ui.invoke_save() });
+    let first = saved.clone();
+    step!(700, [ed, first], {
+        let n = std::fs::read_dir(&first).unwrap().flatten().count();
+        println!("{}  editor saved {n} file, message: {}", if n == 1 { "ok   " } else { "FAIL " }, ed.ui.get_toast());
+        key(ed.ui.window(), "c");
+        drag(ed.ui.window(), (300.0, 190.0), (960.0, 600.0));
+    });
+    step!(200, [ed, snap], { snap(ed.ui.window(), "editor_crop.png") });
+    step!(50, [ed], {
+        for _ in 0..40 {
+            ed.ui.invoke_undo();
+        }
+        println!("{}  everything can be undone", if !ed.ui.get_can_undo() && ed.ui.get_can_redo() { "ok   " } else { "FAIL " });
+        ed.ui.invoke_pick_tool(0);
+        ed.ui.invoke_zoom_actual();
+    });
+    step!(200, [ed, snap], {
+        snap(ed.ui.window(), "editor_100.png");
+        let _ = ed.ui.hide();
+    });
+
+    // ---- recording
+    let mut f = Frames::new(640, 360);
+    for i in 0..60u32 {
+        let mut img = picture.crop(100, 100, 640, 360);
+        img.blit(&Image8::from_px(50, 50, [255, 120, 0, 255].repeat(2500)), 20 + i as i32 * 9, 150);
+        f.push(&img, 50);
+    }
+    let f = Arc::new(f);
+    let g = quietly(|| Editor::new(Media::Gif(f.clone()), None, settings.clone()))?;
+    off(g.ui.window(), Some((1100.0, 720.0)));
+    g.ui.show()?;
+    step!(200, [g], {
+        let w = g.ui.window();
+        key(w, "b");
+        drag(w, (400.0, 250.0), (560.0, 350.0));
+        g.ui.invoke_seek(0.4);
+        g.ui.invoke_item_timed_changed(true);
+    });
+    step!(200, [g, snap], { snap(g.ui.window(), "editor_gif.png") });
+    // The box that was just drawn has to be in the pinned version.
+    let pinned: Rc<RefCell<Option<Media>>> = Default::default();
+    let p2 = pinned.clone();
+    *g.on_pin.borrow_mut() = Some(Box::new(move |m| *p2.borrow_mut() = Some(m)));
+    step!(50, [g], { g.ui.invoke_pin() });
+    step!(1500, [pinned], {
+        let red = |f: &Frames, ms: u32| {
+            let i = f.get(f.at(ms));
+            i.px.chunks(4).filter(|p| p[0] > 230 && p[1] < 90 && p[2] < 100).count()
+        };
+        match pinned.borrow().as_ref() {
+            Some(Media::Gif(f)) => println!("{}  pinned GIF has the edit, only while it is meant to show ({} / {} red pixels)", if red(f, 200) < 50 && red(f, 2000) > 500 { "ok   " } else { "FAIL " }, red(f, 200), red(f, 2000)),
+            _ => println!("FAIL  edited GIF was not pinned"),
+        }
+    });
+    step!(20, [g], { drag(g.ui.window(), (65.0, 646.0), (161.0, 646.0)) });
+    step!(50, [g], {
+        let t = g.ui.get_trim_from();
+        println!("{}  trimming with the mouse: starts at {:.0} %", if (t - 0.2).abs() < 0.02 { "ok   " } else { "FAIL " }, t * 100.0);
+        drag(g.ui.window(), (31.0, 646.0), (31.0, 646.0));
+    });
+    step!(400, [g], {
+        let on = g.ui.get_playing() && g.ui.get_playhead() > 0.2;
+        drag(g.ui.window(), (31.0, 646.0), (31.0, 646.0));
+        println!("{}  play and pause with the mouse", if on && !g.ui.get_playing() { "ok   " } else { "FAIL " });
+    });
+    step!(50, [g], {
+        g.ui.set_trim_from(0.1);
+        g.ui.set_trim_to(0.8);
+        g.ui.invoke_trim_released();
+        g.ui.set_speed_index(3);
+        g.ui.invoke_speed_picked(3);
+        g.ui.set_scale_index(2);
+        g.ui.invoke_scale_picked(2);
+        g.ui.invoke_save();
+    });
+    step!(30, [g, snap], { snap(g.ui.window(), "editor_export.png") });
+    step!(2500, [g, saved], {
+        let p = std::fs::read_dir(&saved).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "gif"));
+        match p.map(|p| hdrsnap::gifio::load(&p)) {
+            Some(Ok(r)) => println!("{}  GIF is {}x{}, {} ms (expected 320x180, about 1050)", if (r.w, r.h) == (320, 180) && r.duration_ms().abs_diff(1050) <= 10 { "ok   " } else { "FAIL " }, r.w, r.h, r.duration_ms()),
+            Some(Err(e)) => println!("FAIL  GIF unreadable: {e:#}"),
+            None => println!("FAIL  no GIF saved, message: {}", g.ui.get_toast()),
+        }
+        let _ = g.ui.hide();
+    });
+
+    // ---- closing with unsaved changes
+    let c = quietly(|| Editor::new(Media::Image(Arc::new(picture.clone())), None, settings.clone()))?;
+    off(c.ui.window(), Some((1000.0, 640.0)));
+    c.ui.show()?;
+    let before = Rc::new(std::cell::Cell::new(0));
+    let count = move |d: &PathBuf| std::fs::read_dir(d).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "png")).count();
+    step!(200, [c, before, saved], {
+        before.set(count(&saved));
+        key(c.ui.window(), "b");
+        drag(c.ui.window(), (300.0, 200.0), (500.0, 400.0));
+        c.ui.window().dispatch_event(E::CloseRequested);
+    });
+    step!(150, [c, snap], {
+        snap(c.ui.window(), "editor_close.png");
+        println!("{}  closing asks first", if c.ui.window().is_visible() && !c.ui.get_question().is_empty() { "ok   " } else { "FAIL " });
+        c.ui.invoke_answer(2);
+    });
+    step!(1000, [c, before, saved], {
+        println!("{}  answering Save saves and closes", if !c.ui.window().is_visible() && count(&saved) == before.get() + 1 { "ok   " } else { "FAIL " });
+    });
+
+    // ---- the small windows
+    let pv = helper(PreviewWindow::new)?;
+    let (a, b) = picture.fit(280, 140);
+    pv.set_picture(to_slint(&picture.resized(a, b)));
+    pv.set_status("Copied  ·  Saved".into());
+    off(pv.window(), None);
+    pv.show()?;
+    let bar = helper(RecorderBar::new)?;
+    bar.set_time("0:07.4".into());
+    off(bar.window(), None);
+    bar.show()?;
+    let bar2 = helper(RecorderBar::new)?;
+    bar2.set_note("Recording in ".into());
+    bar2.set_countdown(3);
+    off(bar2.window(), None);
+    bar2.show()?;
+    let pin = helper(PinWindow::new)?;
+    pin.set_picture(to_slint(&picture.crop(100, 100, 420, 260)));
+    off(pin.window(), Some((420.0, 260.0)));
+    pin.show()?;
+    let set = quietly(SettingsWindow::new)?;
+    set.set_welcome(true);
+    set.set_print_screen(true);
+    set.set_auto_copy(true);
+    set.set_folder("C:\\Users\\someone\\Pictures\\HDRSnap".into());
+    set.set_version("0.1.0".into());
+    set.set_hotkey_status("Working. Print Screen: screenshot, Ctrl+Print Screen: GIF, Shift+Print Screen: last area again.".into());
+    set.set_screens("Screen 1: 3840 × 2160, HDR, normal white 200 nits, peak 800 nits".into());
+    off(set.window(), Some((720.0, 1330.0)));
+    set.show()?;
+    let hist = quietly(HistoryWindow::new)?;
+    let (a, b) = picture.fit(440, 236);
+    let thumb = to_slint(&picture.resized(a, b));
+    let shots: Vec<Shot> = (0..7)
+        .map(|i| Shot { name: "x".into(), detail: "12 minutes ago  ·  1.4 MB".into(), thumb: thumb.clone(), gif: i == 1, loaded: true })
+        .collect();
+    hist.set_shots(ModelRc::new(VecModel::from(shots)));
+    off(hist.window(), Some((1000.0, 620.0)));
+    hist.show()?;
+    step!(300, [snap], {
+        snap(pv.window(), "preview.png");
+        snap(bar.window(), "bar.png");
+        snap(bar2.window(), "bar_countdown.png");
+        pin.window().dispatch_event(E::PointerMoved { position: P::new(200.0, 100.0) });
+        snap(pin.window(), "pin.png");
+        snap(set.window(), "settings.png");
+        snap(hist.window(), "history.png");
+    });
+    run(steps);
+    slint::run_event_loop_until_quit()?;
+    Ok(())
+}

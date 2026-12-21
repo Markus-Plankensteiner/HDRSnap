@@ -1,0 +1,337 @@
+export global Theme {
+    out property <color> bg: #16171b;
+    out property <color> panel: #1d1f24;
+    out property <color> raised: #272930;
+    out property <color> hover: #30333c;
+    out property <color> line: #30333b;
+    out property <color> text: #eceef4;
+    out property <color> muted: #9ba0ae;
+    out property <color> accent: #5e9eff;
+    out property <color> accent-hover: #78aeff;
+    out property <color> on-accent: #0b1220;
+    out property <color> danger: #ff5c5c;
+    out property <string> font: "Segoe UI Variable Text";
+}
+
+// Line icons on a 24 x 24 grid.
+export global Icons {
+    out property <string> select: "M5 3 L19.5 11.5 L12.8 13.3 L9.4 19.6 Z";
+    out property <string> arrow: "M5 19 L19 5 M10 5 L19 5 L19 14";
+    out property <string> line: "M5 19 L19 5";
+    out property <string> box: "M6 5 L18 5 A1.5 1.5 0 0 1 19.5 6.5 L19.5 17.5 A1.5 1.5 0 0 1 18 19 L6 19 A1.5 1.5 0 0 1 4.5 17.5 L4.5 6.5 A1.5 1.5 0 0 1 6 5 Z";
+    out property <string> ellipse: "M3.5 12 A8.5 7 0 0 1 20.5 12 A8.5 7 0 0 1 3.5 12 Z";
+    out property <string> pen: "M4 20 L5.2 15.2 L16 4.4 L19.6 8 L8.8 18.8 Z M13.6 6.8 L17.2 10.4";
+    out property <string> marker: "M9 11.5 L16.5 4 L20 7.5 L12.5 15 Z M9 11.5 L7.5 13 L11 16.5 L12.5 15 M7.5 13 L6.5 17.5 L11 16.5 M4 21 L20 21";
+    out property <string> text: "M5 7.5 L5 5 L19 5 L19 7.5 M12 5 L12 19 M9 19 L15 19";
+    out property <string> step: "M3.5 12 A8.5 8.5 0 0 1 20.5 12 A8.5 8.5 0 0 1 3.5 12 Z M10 9.6 L12.6 8 L12.6 16";
+    out property <string> blur: "M12 3.5 C12 3.5 5.5 10.2 5.5 14.4 A6.5 6.3 0 0 0 18.5 14.4 C18.5 10.2 12 3.5 12 3.5 Z M9 14.5 A3.2 3.2 0 0 0 12 17.5";
+    out property <string> pixelate: "M4 4 L20 4 L20 20 L4 20 Z M9.3 4 L9.3 20 M14.6 4 L14.6 20 M4 9.3 L20 9.3 M4 14.6 L20 14.6";
+    out property <string> redact: "M3 9 L21 9 L21 15 L3 15 Z M5 12 L19 12 M5 11 L19 11 M5 13 L19 13 M4 10 L20 10 M4 14 L20 14";
+    out property <string> crop: "M7 2.5 L7 17 L21.5 17 M2.5 7 L17 7 L17 21.5";
+    out property <string> undo: "M8.5 14 L4 9.5 L8.5 5 M4 9.5 L14.5 9.5 A5 5 0 0 1 14.5 19.5 L10 19.5";
+    out property <string> redo: "M15.5 14 L20 9.5 L15.5 5 M20 9.5 L9.5 9.5 A5 5 0 0 0 9.5 19.5 L14 19.5";
+    out property <string> copy: "M9 9 L20 9 L20 20 L9 20 Z M15 9 L15 4 L4 4 L4 15 L9 15";
+    out property <string> save: "M12 4 L12 15 M7.5 10.5 L12 15 L16.5 10.5 M4.5 19.5 L19.5 19.5";
+    out property <string> save-as: "M10 4 L10 13 M6 9.2 L10 13 L14 9.2 M4 19.5 L11 19.5 M14 20 L14.8 17 L20 11.8 L22 13.8 L16.8 19 Z";
+    out property <string> pin: "M9 3.5 L15 3.5 M10 3.5 L10 9.5 L6.5 14 L17.5 14 L14 9.5 L14 3.5 M12 14 L12 20.5";
+    out property <string> trash: "M4.5 6.5 L19.5 6.5 M9 6.5 L9 4 L15 4 L15 6.5 M6.5 6.5 L7.4 20 L16.6 20 L17.5 6.5 M10.2 10 L10.5 16.5 M13.8 10 L13.5 16.5";
+    out property <string> duplicate: "M8.5 8.5 L20 8.5 L20 20 L8.5 20 Z M15 8.5 L15 4 L4 4 L4 15 L8.5 15 M14.2 11.5 L14.2 17 M11.5 14.2 L17 14.2";
+    out property <string> folder: "M3.5 18.5 L3.5 5.5 L9.5 5.5 L11.5 8 L20.5 8 L20.5 18.5 Z";
+    out property <string> close: "M6 6 L18 18 M18 6 L6 18";
+    out property <string> check: "M5 12.5 L10 17.5 L19.5 7";
+    out property <string> play: "M7.5 4.5 L19 12 L7.5 19.5 Z";
+    out property <string> pause: "M8.5 5 L8.5 19 M15.5 5 L15.5 19";
+    out property <string> stop: "M6.5 6.5 L17.5 6.5 L17.5 17.5 L6.5 17.5 Z";
+    out property <string> plus: "M12 5.5 L12 18.5 M5.5 12 L18.5 12";
+    out property <string> minus: "M5.5 12 L18.5 12";
+    out property <string> fit: "M4 9 L4 4 L9 4 M15 4 L20 4 L20 9 M20 15 L20 20 L15 20 M9 20 L4 20 L4 15";
+    out property <string> clock: "M3.5 12 A8.5 8.5 0 0 1 20.5 12 A8.5 8.5 0 0 1 3.5 12 Z M12 7 L12 12 L15.5 14";
+}
+
+export component Icon inherits Rectangle {
+    in property <string> d;
+    in property <color> tint: Theme.text;
+    in property <length> size: 18px;
+    in property <bool> solid: false;
+    width: size;
+    height: size;
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.d;
+        stroke: root.tint;
+        stroke-width: 1.6px * (root.size / 18px);
+        stroke-line-cap: round;
+        fill: root.solid ? root.tint : transparent;
+    }
+}
+
+// Tooltips are drawn by the window on top of everything else.
+export global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
+export component TipLayer inherits Rectangle {
+    in property <length> win-width;
+    in property <length> win-height;
+    if Tip.text != "": Rectangle {
+        x: max(6px, min(root.win-width - self.width - 6px, Tip.x - self.width / 2));
+        y: Tip.y + self.height > root.win-height - 4px ? Tip.y - 78px : Tip.y;
+        width: t.preferred-width + 18px;
+        height: 28px;
+        border-radius: 6px;
+        background: #33363f;
+        border-width: 1px;
+        border-color: #444854;
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { delay: 350ms; duration: 120ms; }
+        t := Text {
+            text: Tip.text;
+            color: Theme.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <bool> solid: false;
+    in property <color> tint: Theme.text;
+    in property <length> icon-size: 18px;
+    callback clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: active ? Theme.accent : touch.pressed && enabled ? Theme.line : touch.has-hover && enabled ? Theme.hover : transparent;
+    opacity: enabled ? 1 : 0.32;
+    animate background { duration: 90ms; }
+    accessible-role: button;
+    accessible-label: tip;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        d: root.icon;
+        size: root.icon-size;
+        solid: root.solid;
+        tint: root.active ? Theme.on-accent : root.tint;
+    }
+    touch := TouchArea {
+        clicked => {
+            Tip.text = "";
+            if (root.enabled) { root.clicked(); }
+        }
+        changed has-hover => {
+            if (self.has-hover) {
+                Tip.x = self.absolute-position.x + self.width / 2;
+                Tip.y = self.absolute-position.y + self.height + 6px;
+                Tip.text = root.tip;
+            } else if (Tip.text == root.tip) {
+                Tip.text = "";
+            }
+        }
+    }
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 34px;
+    min-width: row.preferred-width;
+    max-width: row.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    background: primary ? (touch.has-hover ? Theme.accent-hover : Theme.accent) : (touch.has-hover ? Theme.hover : Theme.raised);
+    opacity: enabled ? (touch.pressed ? 0.85 : 1) : 0.4;
+    animate background { duration: 90ms; }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    row := HorizontalLayout {
+        padding-left: root.icon == "" ? 14px : 10px;
+        padding-right: 14px;
+        spacing: 7px;
+        alignment: center;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 16px; tint: root.primary ? Theme.on-accent : Theme.text; }
+        }
+        Text {
+            text: root.text;
+            color: root.primary ? Theme.on-accent : Theme.text;
+            font-size: 13px;
+            font-weight: root.primary ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled(bool);
+    width: 42px;
+    height: 24px;
+    border-radius: 12px;
+    background: checked ? Theme.accent : Theme.hover;
+    animate background { duration: 120ms; }
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checked: checked;
+    accessible-action-default => { touch.clicked(); }
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.checked ? Theme.on-accent : Theme.muted;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component Segments inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current;
+    callback picked(int);
+    height: 32px;
+    border-radius: 8px;
+    background: Theme.raised;
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for o[i] in root.options: Rectangle {
+            border-radius: 6px;
+            background: i == root.current ? Theme.accent : t.has-hover ? Theme.hover : transparent;
+            accessible-role: button;
+            accessible-label: o;
+            accessible-action-default => { t.clicked(); }
+            HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 11px;
+                Text {
+                    text: o;
+                    font-size: 12.5px;
+                    color: i == root.current ? Theme.on-accent : Theme.text;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+            t := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.current = i;
+                    root.picked(i);
+                }
+            }
+        }
+    }
+}
+
+export component Slide inherits Rectangle {
+    in-out property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    callback changed-to(float);
+    callback released;
+    width: 120px;
+    height: 24px;
+    property <float> t: (value - minimum) / (maximum - minimum);
+    Rectangle { y: 10px; height: 4px; border-radius: 2px; background: Theme.hover; }
+    Rectangle { x: 0; y: 10px; height: 4px; width: 7px + (parent.width - 14px) * root.t; border-radius: 2px; background: Theme.accent; }
+    Rectangle { x: (parent.width - 14px) * root.t; y: 5px; width: 14px; height: 14px; border-radius: 7px; background: Theme.text; }
+    ta := TouchArea {
+        function apply() {
+            root.value = root.minimum + (root.maximum - root.minimum) * max(0, min(1, (self.mouse-x - 7px) / (self.width - 14px)));
+            root.changed-to(root.value);
+        }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { self.apply(); }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.released(); }
+        }
+        moved => { if (self.pressed) { self.apply(); } }
+    }
+}
+
+// A bar with two handles, used for trimming and for "visible from - to".
+export component RangeBar inherits Rectangle {
+    in-out property <float> from: 0;
+    in-out property <float> to: 1;
+    in property <float> playhead: -1;
+    in property <color> tone: Theme.accent;
+    in property <bool> enabled: true;
+    // True while a handle is being dragged. The values belong to the user until it is released.
+    in-out property <bool> held: false;
+    callback edited;
+    callback released;
+    callback seek(float);
+    height: 26px;
+    property <length> pad: 9px;
+    property <length> span: self.width - 2 * pad;
+    property <int> grab: 0;
+    Rectangle { x: root.pad; width: root.span; y: 5px; height: 16px; border-radius: 4px; background: Theme.raised; }
+    Rectangle {
+        x: root.pad + root.span * root.from;
+        width: root.span * (root.to - root.from);
+        y: 5px;
+        height: 16px;
+        background: root.tone.with-alpha(root.enabled ? 0.38 : 0.12);
+    }
+    if root.playhead >= 0: Rectangle { x: root.pad + root.span * root.playhead - 1px; width: 2px; y: 1px; height: 24px; background: Theme.text; }
+    if root.enabled: Rectangle { x: root.pad + root.span * root.from - 8px; width: 8px; y: 3px; height: 20px; border-radius: 3px; background: root.tone; }
+    if root.enabled: Rectangle { x: root.pad + root.span * root.to; width: 8px; y: 3px; height: 20px; border-radius: 3px; background: root.tone; }
+    ta := TouchArea {
+        function at() -> float { return max(0, min(1, (self.mouse-x - root.pad) / root.span)); }
+        function apply() {
+            if (root.grab == 1) { root.from = max(0, min(root.to - 0.005, self.at())); root.edited(); }
+            else if (root.grab == 2) { root.to = min(1, max(root.from + 0.005, self.at())); root.edited(); }
+            else if (root.grab == 3) { root.seek(self.at()); }
+        }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                if (root.enabled && abs(self.mouse-x - root.pad - root.span * root.from + 4px) < 9px) { root.grab = 1; root.held = true; }
+                else if (root.enabled && abs(self.mouse-x - root.pad - root.span * root.to - 4px) < 9px) { root.grab = 2; root.held = true; }
+                else { root.grab = 3; self.apply(); }
+            }
+            if ((e.button == PointerEventButton.left && e.kind == PointerEventKind.up) || e.kind == PointerEventKind.cancel) {
+                root.held = false;
+                if (root.grab == 1 || root.grab == 2) { root.released(); }
+                root.grab = 0;
+            }
+        }
+        moved => { if (self.pressed) { self.apply(); } }
+    }
+}
+
+export component Separator inherits Rectangle {
+    width: 1px;
+    height: 22px;
+    background: Theme.line;
+}

@@ -1,0 +1,221 @@
+import { AboutSlint, ScrollView } from "std-widgets.slint";
+import { Theme, Icons, Icon, IconButton, Btn, Toggle, Segments, TipLayer } from "theme.slint";
+
+component Row inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    min-height: detail == "" ? 48px : 60px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text { text: root.title; color: Theme.text; font-size: 13.5px; }
+            if root.detail != "": Text { text: root.detail; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+        }
+        VerticalLayout { alignment: center; @children }
+    }
+}
+
+component Card inherits Rectangle {
+    background: Theme.panel;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.line;
+    VerticalLayout { padding-top: 4px; padding-bottom: 4px; @children }
+}
+
+component Head inherits Text {
+    color: Theme.muted;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+export component SettingsWindow inherits Window {
+    title: "HDRSnap settings";
+    preferred-width: 640px;
+    preferred-height: 760px;
+    min-width: 560px;
+    min-height: 420px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    default-font-size: 13px;
+    icon: @image-url("../assets/icon.png");
+    in property <bool> welcome;
+    in property <string> hotkey-status;
+    in property <bool> hotkey-problem;
+    in property <string> version;
+    in property <string> folder;
+    in property <string> screens;
+    in-out property <bool> print-screen;
+    in-out property <bool> snipping-off;
+    in-out property <bool> autostart;
+    in-out property <bool> auto-copy;
+    in-out property <bool> auto-save;
+    in-out property <bool> show-preview;
+    in-out property <int> highlights;
+    in-out property <int> fps;
+    in-out property <int> max-len;
+    in-out property <int> countdown;
+    in-out property <bool> cursor;
+    callback changed-any;
+    callback set-snipping(bool);
+    callback set-autostart(bool);
+    callback pick-folder;
+    callback open-folder;
+    callback open-history;
+
+    ScrollView {
+        VerticalLayout {
+            padding: 24px;
+            spacing: 10px;
+            alignment: start;
+            if root.welcome: Rectangle {
+                background: Theme.accent.with-alpha(0.14);
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.accent.with-alpha(0.4);
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 6px;
+                    Text { text: "HDRSnap is running"; font-size: 16px; font-weight: 600; color: Theme.text; }
+                    Text { text: "Press Print Screen to capture, or Ctrl+Print Screen to record a GIF. You can close this window; HDRSnap stays next to the clock."; color: Theme.text; wrap: word-wrap; }
+                }
+            }
+            Head { text: "PRINT SCREEN"; }
+            Card {
+                Row { title: "Use Print Screen for HDRSnap"; detail: root.hotkey-status; Toggle { label: "Use Print Screen"; checked <=> root.print-screen; toggled => { root.changed-any(); } } }
+                Row { title: "Turn off Snipping Tool's Print Screen shortcut"; detail: "Changes the Windows setting so Snipping Tool cannot take the key when HDRSnap is closed. Turning this off puts the old setting back."; Toggle { label: "Turn off Snipping Tool shortcut"; checked <=> root.snipping-off; toggled(v) => { root.set-snipping(v); } } }
+                Row { title: "Start with Windows"; Toggle { label: "Start with Windows"; checked <=> root.autostart; toggled(v) => { root.set-autostart(v); } } }
+            }
+            Head { text: "AFTER A CAPTURE"; }
+            Card {
+                Row { title: "Copy to clipboard"; Toggle { label: "Copy to clipboard"; checked <=> root.auto-copy; toggled => { root.changed-any(); } } }
+                Row { title: "Save automatically"; detail: root.folder; HorizontalLayout { spacing: 8px;
+                    Btn { text: "Change"; clicked => { root.pick-folder(); } }
+                    VerticalLayout { alignment: center; Toggle { label: "Save automatically"; checked <=> root.auto-save; toggled => { root.changed-any(); } } }
+                } }
+                Row { title: "Show a preview in the corner"; Toggle { label: "Show preview"; checked <=> root.show-preview; toggled => { root.changed-any(); } } }
+            }
+            Head { text: "HDR"; }
+            Card {
+                Row { title: "Bright highlights"; detail: "Only used when the picture contains something brighter than normal white, like an HDR video. Otherwise colors are exact."; Segments { options: ["Crisp whites", "Balanced", "More detail"]; current <=> root.highlights; picked => { root.changed-any(); } } }
+                Row { title: "Your screens"; detail: root.screens; }
+            }
+            Head { text: "GIF RECORDING"; }
+            Card {
+                Row { title: "Frames per second"; Segments { options: ["10", "15", "20", "25", "33", "50"]; current <=> root.fps; picked => { root.changed-any(); } } }
+                Row { title: "Stop automatically after"; Segments { options: ["15 s", "30 s", "1 min", "2 min", "5 min"]; current <=> root.max-len; picked => { root.changed-any(); } } }
+                Row { title: "Countdown"; Segments { options: ["Off", "1 s", "3 s", "5 s"]; current <=> root.countdown; picked => { root.changed-any(); } } }
+                Row { title: "Show the mouse pointer"; Toggle { label: "Show the mouse pointer"; checked <=> root.cursor; toggled => { root.changed-any(); } } }
+            }
+            Head { text: "ABOUT"; }
+            Card {
+                Row { title: "HDRSnap " + root.version; detail: "Screenshots and GIFs that look right on HDR screens."; HorizontalLayout { spacing: 8px; Btn { text: "History"; clicked => { root.open-history(); } } Btn { text: "Open folder"; clicked => { root.open-folder(); } } } }
+                HorizontalLayout { alignment: start; padding: 12px; AboutSlint { width: 180px; height: 90px; } }
+            }
+        }
+    }
+}
+
+export struct Shot {
+    name: string,
+    detail: string,
+    thumb: image,
+    gif: bool,
+    loaded: bool,
+}
+
+export component HistoryWindow inherits Window {
+    title: "HDRSnap history";
+    preferred-width: 1000px;
+    preferred-height: 700px;
+    min-width: 560px;
+    min-height: 380px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    default-font-size: 13px;
+    icon: @image-url("../assets/icon.png");
+    in property <[Shot]> shots;
+    in property <string> toast;
+    callback open(int);
+    callback copy(int);
+    callback pin(int);
+    callback reveal(int);
+    callback remove(int);
+    callback open-folder;
+    property <int> columns: max(1, floor((root.width - 40px) / 236px));
+    property <length> cell: (root.width - 40px) / columns;
+
+    VerticalLayout {
+        Rectangle {
+            height: 56px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 14px;
+                Text { text: "History"; font-size: 17px; font-weight: 600; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Btn { text: "Open folder"; icon: Icons.folder; clicked => { root.open-folder(); } } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if root.shots.length == 0: Text { text: "Nothing here yet. Press Print Screen to take your first screenshot."; color: Theme.muted; font-size: 14px; }
+            ScrollView {
+                content-width: root.width - 14px;
+                content-height: 28px + 206px * ceil(root.shots.length / root.columns);
+                for s[i] in root.shots: Rectangle {
+                    x: 14px + root.cell * mod(i, root.columns);
+                    y: 14px + 206px * floor(i / root.columns);
+                    width: root.cell - 12px;
+                    height: 194px;
+                    border-radius: 10px;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: card.has-hover ? Theme.accent : Theme.line;
+                    card := TouchArea { mouse-cursor: pointer; clicked => { root.open(i); } }
+                    Rectangle {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        height: 118px;
+                        border-radius: 6px;
+                        clip: true;
+                        background: #101115;
+                        Image { width: 100%; height: 100%; source: s.thumb; image-fit: contain; }
+                        if s.gif: Rectangle {
+                            x: 6px; y: 6px; width: 34px; height: 18px; border-radius: 4px; background: Theme.danger;
+                            Text { text: "GIF"; font-size: 11px; font-weight: 700; color: white; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                    }
+                    Text { x: 10px; y: 132px; width: parent.width - 20px; text: s.detail; font-size: 12px; color: Theme.muted; overflow: elide; }
+                    HorizontalLayout {
+                        x: 6px;
+                        y: 154px;
+                        width: parent.width - 12px;
+                        height: 34px;
+                        spacing: 0px;
+                        alignment: space-between;
+                        IconButton { icon: Icons.pen; icon-size: 15px; tip: "Edit"; clicked => { root.open(i); } }
+                        IconButton { icon: Icons.copy; icon-size: 15px; tip: "Copy"; clicked => { root.copy(i); } }
+                        IconButton { icon: Icons.pin; icon-size: 15px; tip: "Pin on top"; clicked => { root.pin(i); } }
+                        IconButton { icon: Icons.folder; icon-size: 15px; tip: "Show in folder"; clicked => { root.reveal(i); } }
+                        IconButton { icon: Icons.trash; icon-size: 15px; tip: "Move to recycle bin"; clicked => { root.remove(i); } }
+                    }
+                }
+            }
+            if root.toast != "": Rectangle {
+                y: parent.height - self.height - 18px;
+                width: tt.preferred-width + 32px;
+                height: 36px;
+                border-radius: 18px;
+                background: #2c2f38;
+                tt := Text { text: root.toast; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+    }
+    TipLayer { win-width: root.width; win-height: root.height; width: 100%; height: 100%; }
+}

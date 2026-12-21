@@ -1,0 +1,401 @@
+import { Theme, Icons, Icon, IconButton, Btn, Segments, Slide, RangeBar, Separator, Tip, TipLayer, Toggle } from "theme.slint";
+
+component ToolButton inherits IconButton {
+    in property <int> id;
+    in property <int> current;
+    active: id == current;
+}
+
+export component EditorWindow inherits Window {
+    title: "HDRSnap editor";
+    preferred-width: 1180px;
+    preferred-height: 780px;
+    min-width: 860px;
+    min-height: 520px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    default-font-size: 13px;
+    icon: @image-url("../assets/icon.png");
+
+    in-out property <int> tool: 1;
+    in property <image> canvas;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <bool> has-selection;
+    in property <bool> can-fill;
+    in property <bool> has-crop;
+    in-out property <bool> filled;
+    in property <int> color-index: 0;
+    in-out property <float> size: 4;
+    in property <string> zoom-text: "100%";
+    in property <string> info;
+    in property <string> toast;
+    in property <float> progress: -1;
+    in property <[color]> palette;
+
+    in property <bool> is-gif;
+    in property <bool> playing;
+    in-out property <float> trim-from: 0;
+    in-out property <float> trim-to: 1;
+    in property <float> playhead: 0;
+    in property <string> time-text;
+    in-out property <int> speed-index: 1;
+    in-out property <int> scale-index: 0;
+    in-out property <bool> item-timed;
+    out property <bool> trim-held;
+    out property <bool> item-held;
+    in-out property <float> item-from: 0;
+    in-out property <float> item-to: 1;
+    in property <string> item-text;
+
+    in-out property <bool> typing;
+    in property <length> text-x;
+    in property <length> text-y;
+    in property <length> text-size: 24px;
+    in property <color> text-color: white;
+    in property <color> text-back: transparent;
+    in-out property <string> text-value;
+
+    out property <length> area-width: area.width;
+    out property <length> area-height: area.height;
+    in property <MouseCursor> cursor: crosshair;
+
+    callback pick-tool(int);
+    callback pick-color(int);
+    callback size-changed(float);
+    callback size-released;
+    callback fill-changed(bool);
+    callback undo;
+    callback redo;
+    callback delete;
+    callback duplicate;
+    callback reset-crop;
+    callback copy;
+    callback save;
+    callback save-as;
+    callback pin;
+    callback zoom-by(float);
+    callback zoom-fit;
+    callback zoom-actual;
+    callback resized;
+    // kind: 0 down, 1 move, 2 up. button: 0 left, 1 middle or right
+    callback mouse(int, int, length, length, bool);
+    callback wheel(length, length, length, length, bool, bool);
+    callback text-done(string);
+    callback text-edited(string);
+    callback key(string, bool, bool) -> bool;
+    callback toggle-play;
+    callback seek(float);
+    callback trim-edited;
+    callback trim-released;
+    callback speed-picked(int);
+    callback scale-picked(int);
+    callback item-timed-changed(bool);
+    callback item-range-released;
+    callback cancel-export;
+    // Shown when the window is closed with something unfinished.
+    in-out property <string> question;
+    in property <string> question-yes;
+    in property <string> question-no;
+    callback answer(int);
+    // Moving to a screen with another scale changes the pixels, even if the logical size stays the same.
+    property <float> pixels: 1px / 1phx;
+    changed pixels => { root.resized(); }
+
+    public function focus-text() { input.focus(); input.select-all(); }
+    public function focus-canvas() { keys.focus(); }
+
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            return root.key(e.text, e.modifiers.control, e.modifiers.shift) ? accept : reject;
+        }
+        VerticalLayout {
+            // ---- tools and main actions
+            Rectangle {
+                height: 52px;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 2px;
+                    VerticalLayout { alignment: center; HorizontalLayout { spacing: 2px;
+                        IconButton { icon: Icons.undo; tip: "Undo (Ctrl+Z)"; enabled: root.can-undo; clicked => { root.undo(); } }
+                        IconButton { icon: Icons.redo; tip: "Redo (Ctrl+Y)"; enabled: root.can-redo; clicked => { root.redo(); } }
+                    } }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; HorizontalLayout { spacing: 2px;
+                        for t in [
+                            { id: 0, icon: Icons.select, tip: "Select and move (V)" },
+                            { id: 1, icon: Icons.arrow, tip: "Arrow (A)" },
+                            { id: 2, icon: Icons.line, tip: "Line (L)" },
+                            { id: 3, icon: Icons.box, tip: "Box (B)" },
+                            { id: 4, icon: Icons.ellipse, tip: "Ellipse (E)" },
+                            { id: 5, icon: Icons.pen, tip: "Pen (P)" },
+                            { id: 6, icon: Icons.marker, tip: "Highlighter (H)" },
+                            { id: 7, icon: Icons.text, tip: "Text (T)" },
+                            { id: 8, icon: Icons.step, tip: "Numbered step (N)" },
+                            { id: 9, icon: Icons.blur, tip: "Blur (U)" },
+                            { id: 10, icon: Icons.pixelate, tip: "Pixelate (X)" },
+                            { id: 11, icon: Icons.redact, tip: "Redact with a solid bar (R)" },
+                            { id: 12, icon: Icons.crop, tip: "Crop (C)" },
+                        ]: ToolButton {
+                            id: t.id;
+                            current: root.tool;
+                            icon: t.icon;
+                            tip: t.tip;
+                            clicked => { root.pick-tool(t.id); keys.focus(); }
+                        }
+                    } }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; HorizontalLayout { spacing: 6px;
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.pin; tip: "Pin on top of other windows"; clicked => { root.pin(); } } }
+                        VerticalLayout { alignment: center; IconButton { icon: Icons.save-as; tip: "Save as... (Ctrl+Shift+S)"; clicked => { root.save-as(); } } }
+                        Btn { text: "Save"; icon: Icons.save; clicked => { root.save(); } }
+                        Btn { text: "Copy"; icon: Icons.copy; primary: true; clicked => { root.copy(); } }
+                    } }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.line; }
+
+            // ---- options of the current tool
+            Rectangle {
+                height: 44px;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 10px;
+                    spacing: 12px;
+                    if root.tool != 12: VerticalLayout { alignment: center; HorizontalLayout { spacing: 5px;
+                        for c[i] in root.palette: Rectangle {
+                            width: 24px;
+                            height: 24px;
+                            border-radius: 12px;
+                            border-width: i == root.color-index ? 2px : 0px;
+                            border-color: Theme.text;
+                            accessible-role: button;
+                            accessible-label: "Color " + (i + 1);
+                            accessible-action-default => { root.pick-color(i); }
+                            Rectangle {
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 8px;
+                                background: c;
+                                border-width: 1px;
+                                border-color: #ffffff30;
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.pick-color(i); keys.focus(); } }
+                        }
+                    } }
+                    if root.tool != 12: VerticalLayout { alignment: center; Separator { } }
+                    if root.tool != 12: Text { text: root.tool >= 9 && root.tool <= 10 ? "Strength" : "Size"; color: Theme.muted; vertical-alignment: center; }
+                    if root.tool != 12: VerticalLayout { alignment: center; Slide {
+                        minimum: 1;
+                        maximum: 20;
+                        value <=> root.size;
+                        changed-to(v) => { root.size-changed(v); }
+                        released => { root.size-released(); }
+                    } }
+                    if root.can-fill && root.tool != 12: VerticalLayout { alignment: center; Toggle { label: "Filled"; checked <=> root.filled; toggled(v) => { root.fill-changed(v); } } }
+                    if root.can-fill && root.tool != 12: Text { text: "Filled"; color: Theme.muted; vertical-alignment: center; }
+                    if root.tool == 12: Text { text: "Drag to crop. Move or resize the frame at any time."; color: Theme.muted; vertical-alignment: center; }
+                    if root.has-crop: VerticalLayout { alignment: center; Btn { text: "Remove crop"; clicked => { root.reset-crop(); } } }
+                    if root.has-selection: VerticalLayout { alignment: center; HorizontalLayout { spacing: 2px;
+                        IconButton { icon: Icons.duplicate; tip: "Duplicate (Ctrl+D)"; clicked => { root.duplicate(); } }
+                        IconButton { icon: Icons.trash; tip: "Delete (Del)"; tint: Theme.danger; clicked => { root.delete(); } }
+                    } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text { text: root.info; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; HorizontalLayout { spacing: 0px;
+                        IconButton { icon: Icons.minus; icon-size: 14px; tip: "Zoom out (Ctrl+-)"; clicked => { root.zoom-by(0.8); } }
+                        Rectangle {
+                            width: 50px;
+                            height: 36px;
+                            border-radius: 8px;
+                            background: zt.has-hover ? Theme.hover : transparent;
+                            Text { text: root.zoom-text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; color: Theme.text; }
+                            zt := TouchArea { clicked => { root.zoom-actual(); } }
+                        }
+                        IconButton { icon: Icons.plus; icon-size: 14px; tip: "Zoom in (Ctrl++)"; clicked => { root.zoom-by(1.25); } }
+                        IconButton { icon: Icons.fit; icon-size: 15px; tip: "Fit to window (Ctrl+0)"; clicked => { root.zoom-fit(); } }
+                    } }
+                }
+            }
+
+            // ---- the picture
+            area := Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+                background: #101115;
+                changed width => { root.resized(); }
+                changed height => { root.resized(); }
+                Image {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.canvas;
+                    image-fit: fill;
+                    image-rendering: pixelated;
+                }
+                ta := TouchArea {
+                    mouse-cursor: root.cursor;
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down) {
+                            keys.focus();
+                            root.mouse(0, e.button == PointerEventButton.left ? 0 : 1, self.mouse-x, self.mouse-y, e.modifiers.shift);
+                        } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                            root.mouse(2, e.button == PointerEventButton.left ? 0 : 1, self.mouse-x, self.mouse-y, e.modifiers.shift);
+                        } else if (e.kind == PointerEventKind.move) {
+                            root.mouse(1, 0, self.mouse-x, self.mouse-y, e.modifiers.shift);
+                        }
+                    }
+                    scroll-event(e) => {
+                        root.wheel(self.mouse-x, self.mouse-y, e.delta-x, e.delta-y, e.modifiers.control, e.modifiers.shift);
+                        return accept;
+                    }
+                }
+                if root.typing: Rectangle {
+                    x: root.text-x - 6px;
+                    y: root.text-y - 2px;
+                    width: max(60px, input.preferred-width + 20px);
+                    height: input.preferred-height + 4px;
+                    border-width: 1px;
+                    border-radius: 4px;
+                    border-color: Theme.accent;
+                    background: root.text-back;
+                }
+                input := TextInput {
+                    visible: root.typing;
+                    enabled: root.typing;
+                    x: root.text-x;
+                    y: root.text-y;
+                    width: max(48px, self.preferred-width + 12px);
+                    height: self.preferred-height;
+                    text <=> root.text-value;
+                    font-family: "Segoe UI";
+                    font-size: root.text-size;
+                    font-weight: 600;
+                    color: root.text-color;
+                    single-line: false;
+                    wrap: no-wrap;
+                    edited => { root.text-edited(self.text); }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape || (e.text == Key.Return && e.modifiers.control)) {
+                            keys.focus();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    changed has-focus => { if (!self.has-focus && root.typing) { root.text-done(self.text); } }
+                }
+                if root.toast != "": Rectangle {
+                    y: parent.height - self.height - 18px;
+                    width: tt.preferred-width + 32px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: #2c2f38;
+                    border-width: 1px;
+                    border-color: #41454f;
+                    tt := Text { text: root.toast; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                if root.question != "": Rectangle {
+                    background: #101115c0;
+                    TouchArea { }
+                    Rectangle {
+                        width: 420px;
+                        height: 118px;
+                        border-radius: 12px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 14px;
+                            Text { text: root.question; color: Theme.text; font-size: 14px; vertical-stretch: 1; }
+                            HorizontalLayout { alignment: end; spacing: 8px;
+                                Btn { text: "Back"; clicked => { root.answer(0); } }
+                                Btn { text: root.question-no; clicked => { root.answer(1); } }
+                                if root.question-yes != "": Btn { text: root.question-yes; primary: true; clicked => { root.answer(2); } }
+                            }
+                        }
+                    }
+                }
+                if root.progress >= 0 && root.question == "": Rectangle {
+                    background: #101115c0;
+                    TouchArea { }
+                    Rectangle {
+                        width: 320px;
+                        height: 118px;
+                        border-radius: 12px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 14px;
+                            Text { text: "Creating GIF... " + round(root.progress * 100) + "%"; color: Theme.text; font-size: 14px; }
+                            Rectangle {
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Theme.hover;
+                                Rectangle { x: 0; width: parent.width * root.progress; border-radius: 3px; background: Theme.accent; }
+                            }
+                            HorizontalLayout { alignment: end; Btn { text: "Cancel"; clicked => { root.cancel-export(); } } }
+                        }
+                    }
+                }
+            }
+
+            // ---- recording controls
+            if root.is-gif: Rectangle {
+                background: Theme.panel;
+                height: root.has-selection ? 104px : 62px;
+                VerticalLayout {
+                    padding: 10px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        height: 40px;
+                        spacing: 12px;
+                        VerticalLayout { alignment: center; IconButton { icon: root.playing ? Icons.pause : Icons.play; solid: !root.playing; tip: "Play or pause (Space)"; clicked => { root.toggle-play(); keys.focus(); } } }
+                        VerticalLayout { alignment: center; horizontal-stretch: 1; RangeBar {
+                            from <=> root.trim-from;
+                            to <=> root.trim-to;
+                            held <=> root.trim-held;
+                            playhead: root.playhead;
+                            edited => { root.trim-edited(); }
+                            released => { root.trim-released(); }
+                            seek(v) => { root.seek(v); }
+                        } }
+                        Text { width: 92px; text: root.time-text; color: Theme.muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+                        Text { text: "Speed"; color: Theme.muted; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; Segments { options: ["0.5x", "1x", "1.5x", "2x"]; current <=> root.speed-index; picked(i) => { root.speed-picked(i); keys.focus(); } } }
+                        Text { text: "Scale"; color: Theme.muted; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; Segments { options: ["100%", "75%", "50%"]; current <=> root.scale-index; picked(i) => { root.scale-picked(i); keys.focus(); } } }
+                    }
+                    if root.has-selection: HorizontalLayout {
+                        height: 34px;
+                        spacing: 12px;
+                        VerticalLayout { alignment: center; Toggle { label: "Show the selected item only for part of the GIF"; checked <=> root.item-timed; toggled(v) => { root.item-timed-changed(v); } } }
+                        Text { text: "Selected item: only show for part of the GIF"; color: Theme.muted; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; horizontal-stretch: 1; RangeBar {
+                            enabled: root.item-timed;
+                            tone: #ffb454;
+                            from <=> root.item-from;
+                            to <=> root.item-to;
+                            held <=> root.item-held;
+                            playhead: root.playhead;
+                            released => { root.item-range-released(); }
+                            seek(v) => { root.seek(v); }
+                        } }
+                        Text { width: 92px; text: root.item-text; color: Theme.muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+                    }
+                }
+            }
+        }
+    }
+    TipLayer { win-width: root.width; win-height: root.height; width: 100%; height: 100%; }
+}
