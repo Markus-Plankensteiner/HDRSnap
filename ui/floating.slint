@@ -118,23 +118,24 @@ export component PinWindow inherits Window {
         moved => { if (self.pressed) { root.drag(); } }
         double-clicked => { root.edit(); }
         scroll-event(e) => { root.wheel(e.delta-y / 1px, e.modifiers.control); return accept; }
-    }
-    if (ta.has-hover || h1.has-hover) && root.width > 130px && root.height > 50px: Rectangle {
-        x: root.width - self.width - 6px;
-        y: 6px;
-        width: 112px;
-        height: 38px;
-        border-radius: 9px;
-        background: Theme.panel;
-        HorizontalLayout {
-            padding: 1px;
-            alignment: center;
-            IconButton { icon: Icons.pen; icon-size: 15px; clicked => { root.edit(); } }
-            IconButton { icon: Icons.copy; icon-size: 15px; clicked => { root.copy(); } }
-            IconButton { icon: Icons.close; icon-size: 15px; clicked => { root.close-pin(); } }
+        // Inside the touch area on purpose: it stays hovered while the pointer is on the buttons. Next to it, the
+        // buttons would take the hover away, vanish, and come back with every mouse move.
+        if ta.has-hover && root.width > 130px && root.height > 50px: Rectangle {
+            x: root.width - self.width - 6px;
+            y: 6px;
+            width: 112px;
+            height: 38px;
+            border-radius: 9px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding: 1px;
+                alignment: center;
+                IconButton { icon: Icons.pen; icon-size: 15px; clicked => { root.edit(); } }
+                IconButton { icon: Icons.copy; icon-size: 15px; clicked => { root.copy(); } }
+                IconButton { icon: Icons.close; icon-size: 15px; clicked => { root.close-pin(); } }
+            }
         }
     }
-    h1 := TouchArea { width: 0px; height: 0px; }
 }
 
 // Countdown and recording controls below the recorded area.

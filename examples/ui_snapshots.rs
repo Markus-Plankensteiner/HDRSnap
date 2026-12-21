@@ -362,6 +362,67 @@ fn main() -> anyhow::Result<()> {
         snap(set.window(), "settings.png");
         snap(hist.window(), "history.png");
     });
+
+    // ---- the buttons of a pinned picture stay while the pointer is on them
+    let pin = Rc::new(helper(PinWindow::new)?);
+    pin.set_picture(to_slint(&picture.crop(100, 100, 420, 260)));
+    off(pin.window(), Some((420.0, 260.0)));
+    pin.show()?;
+    let calls = Rc::new(RefCell::new(Vec::<&str>::new()));
+    let log = |name: &'static str| {
+        let calls = calls.clone();
+        move || calls.borrow_mut().push(name)
+    };
+    pin.on_copy(log("copy"));
+    pin.on_edit(log("edit"));
+    pin.on_close_pin(log("close"));
+    pin.on_drag_start(log("drag"));
+    let seen = Rc::new(RefCell::new(String::new()));
+    let look = {
+        let (pin, seen) = (pin.clone(), seen.clone());
+        // The bar behind the buttons is dark, the picture is white there.
+        move || {
+            let k = pin.window().scale_factor();
+            let dark = snapshot(pin.window()).is_ok_and(|i| i.pixel((305.0 * k) as u32, (25.0 * k) as u32)[..3].iter().map(|c| *c as u32).sum::<u32>() < 200);
+            seen.borrow_mut().push(if dark { 'X' } else { '-' });
+        }
+    };
+    step!(200, [look, pin], {
+        look();
+        pin.window().dispatch_event(E::PointerMoved { position: P::new(200.0, 150.0) });
+    });
+    for i in 0..12 {
+        step!(30, [look, pin], {
+            look();
+            // Over the picture first, then across all three buttons and the edge of the bar.
+            pin.window().dispatch_event(E::PointerMoved { position: P::new(304.0 + i as f32 * 9.0, 25.0) });
+        });
+    }
+    // The pointer rests: nothing may change by itself either.
+    for _ in 0..8 {
+        step!(30, [look], { look() });
+    }
+    step!(30, [look, pin], {
+        look();
+        pin.window().dispatch_event(E::PointerExited);
+    });
+    step!(60, [look, pin, seen], {
+        look();
+        let s = seen.borrow().clone();
+        check(s == format!("-{}-", "X".repeat(21)), format!("pin buttons stay while the pointer is on them ({s})"));
+        pin.window().dispatch_event(E::PointerMoved { position: P::new(358.0, 25.0) });
+    });
+    step!(60, [pin, calls, snap], {
+        snap(pin.window(), "pin_buttons.png");
+        for x in [322.0, 358.0, 394.0] {
+            click(pin.window(), (x, 25.0));
+        }
+        let c = calls.borrow().join(" ");
+        check(c == "edit copy close", format!("each pin button does only its own job ({c})"));
+        click(pin.window(), (200.0, 150.0));
+        let c = calls.borrow().last().copied().unwrap_or_default();
+        check(c == "drag", format!("the picture itself can still be dragged ({c})"));
+    });
     run(steps);
     slint::run_event_loop_until_quit()?;
     hdrsnap::render::release();
