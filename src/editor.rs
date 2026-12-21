@@ -5,7 +5,7 @@ use crate::clipboard;
 use crate::export;
 use crate::frames::Frames;
 use crate::image8::{Image8, write_file};
-use crate::render::{Extras, View, with_renderer};
+use crate::render::{Extras, View, text_ink, with_renderer};
 use crate::settings::{Settings, free_name, temp_file};
 use crate::ui::*;
 use crate::winutil;
@@ -137,7 +137,7 @@ impl Editor {
     pub fn new(media: Media, path: Option<PathBuf>, settings: Rc<RefCell<Settings>>) -> Result<Rc<Editor>> {
         let ui = EditorWindow::new()?;
         let (w, h) = media.size();
-        let doc = Document::new(w, h);
+        let doc = Document::new(w, h).with_outline(settings.borrow().text_outline);
         ui.set_is_gif(media.is_gif());
         ui.set_palette(ModelRc::new(VecModel::from_iter(PALETTE.map(|c| Color::from_rgb_u8(c[0], c[1], c[2])))));
         let ed = Rc::new(Editor {
@@ -214,16 +214,24 @@ impl Editor {
         on!(on_pick_tool, |ed, i| ed.pick_tool(TOOLS[i.clamp(0, 12) as usize]));
         on!(on_pick_color, |ed, i| {
             let c = PALETTE[i.clamp(0, 7) as usize];
-            ed.edit(|s| s.doc.set_style(|st| st.color = c));
+            ed.restyle(|d| d.set_style(|st| st.color = c));
         });
         on!(on_size_changed, |ed, v| {
-            ed.edit(|s| {
-                s.doc.set_style_live(|st| st.size = v);
-                remeasure(&mut s.doc);
+            ed.restyle(|d| {
+                d.set_style_live(|st| st.size = v);
+                remeasure(d);
             })
         });
-        on!(on_size_released, |ed| ed.edit(|s| s.doc.end_live()));
-        on!(on_fill_changed, |ed, v| ed.edit(|s| s.doc.set_style(|st| st.filled = v)));
+        on!(on_size_released, |ed| ed.restyle(|d| d.end_live()));
+        on!(on_fill_changed, |ed, v| ed.restyle(|d| d.set_style(|st| st.filled = v)));
+        on!(on_outline_changed, |ed, v| {
+            ed.restyle(|d| d.set_style(|st| st.outline = v));
+            let mut s = ed.settings.borrow_mut();
+            s.text_outline = v;
+            if let Err(e) = s.save() {
+                eprintln!("settings: {e:#}");
+            }
+        });
         on!(on_undo, |ed| ed.edit(|s| s.doc.undo()));
         on!(on_redo, |ed| ed.edit(|s| s.doc.redo()));
         on!(on_delete, |ed| ed.edit(|s| s.doc.delete_selected()));
@@ -245,7 +253,7 @@ impl Editor {
         on!(on_resized, |ed| ed.layout());
         on!(on_mouse, |ed, kind, button, x, y, shift, ctrl| ed.mouse(kind, button, (x, y), shift, ctrl));
         on!(on_wheel, |ed, x, y, dx, dy, ctrl, shift| ed.wheel((x, y), (dx, dy), ctrl, shift));
-        on!(on_text_edited, |_ed, _t| {});
+        on!(on_text_edited, |ed, _t| ed.redraw());
         on!(on_text_done, |ed, _t| ed.commit_text());
         on!(on_toggle_play, |ed| {
             let on = !ed.st.borrow().playing;
@@ -362,6 +370,26 @@ impl Editor {
         self.redraw();
     }
 
+    /// Like `edit`, but text that is being typed stays open.
+    fn restyle(self: &Rc<Self>, f: impl FnOnce(&mut Document)) {
+        f(&mut self.st.borrow_mut().doc);
+        self.style_text_field();
+        self.sync();
+        self.redraw();
+    }
+
+    /// The text field shows the letters exactly where and how they are drawn later.
+    fn style_text_field(&self) {
+        let s = self.st.borrow();
+        let Some(Item { shape: Shape::Text { at, .. }, style, .. }) = s.typing.and_then(|id| s.doc.item(id)) else { return };
+        let k = self.ui.window().scale_factor();
+        let [r, g, b] = text_ink(style);
+        self.ui.set_text_x((at.0 * s.zoom + s.pan.0) / k);
+        self.ui.set_text_y((at.1 * s.zoom + s.pan.1) / k);
+        self.ui.set_text_size(text_px(style.size) * s.zoom / k);
+        self.ui.set_text_color(Color::from_rgb_u8(r, g, b));
+    }
+
     fn pick_tool(self: &Rc<Self>, t: Tool) {
         self.edit(|s| s.doc.set_tool(t));
     }
@@ -374,6 +402,7 @@ impl Editor {
     }
 
     fn layout(self: &Rc<Self>) {
+        self.ui.set_room(self.ui.get_area_width());
         let (cw, ch) = self.canvas_size();
         {
             let mut s = self.st.borrow_mut();
@@ -449,6 +478,7 @@ impl Editor {
             return;
         }
         let k = self.ui.window().scale_factor();
+        let typed = self.ui.get_text_value();
         let mut s = self.st.borrow_mut();
         s.load_frame();
         let s = &*s;
@@ -457,7 +487,7 @@ impl Editor {
             ui_scale: k,
             selected: s.doc.selected,
             cropping: s.doc.tool == Tool::Crop,
-            hide_text: s.typing,
+            typing: s.typing.map(|id| (id, typed.as_str())),
         };
         let (base, id) = s.base();
         match with_renderer(|r| r.draw(base, id, &s.doc.content, s.time_ms, &view, &ex)) {
@@ -477,6 +507,10 @@ impl Editor {
         ui.set_has_selection(d.selected_item().is_some());
         ui.set_has_crop(d.content.crop.is_some());
         ui.set_filled(d.style.filled);
+        ui.set_outlined(d.style.outline);
+        // A filled background makes an outline pointless.
+        let is_text = d.selected_item().map_or(d.tool == Tool::Text, |i| matches!(i.shape, Shape::Text { .. }));
+        ui.set_can_outline(is_text && !d.style.filled);
         ui.set_size(d.style.size);
         ui.set_color_index(PALETTE.iter().position(|c| *c == d.style.color).map_or(-1, |i| i as i32));
         let fillable = |i: &Item| matches!(i.shape, Shape::Box(_) | Shape::Ellipse(_) | Shape::Text { .. });
@@ -601,26 +635,14 @@ impl Editor {
     }
 
     fn start_typing(self: &Rc<Self>, id: u64) {
-        let k = self.ui.window().scale_factor();
         {
             let mut s = self.st.borrow_mut();
-            let Some(Item { shape: Shape::Text { at, text, .. }, style, .. }) = s.doc.item(id).cloned() else { return };
-            s.typing = Some(id);
-            let col = |c: [u8; 3]| Color::from_rgb_u8(c[0], c[1], c[2]);
-            let dark = style.color.iter().map(|c| *c as u32).sum::<u32>() > 460;
+            let Some(Item { shape: Shape::Text { text, .. }, .. }) = s.doc.item(id) else { return };
             self.ui.set_text_value(text.as_str().into());
-            self.ui.set_text_x((at.0 * s.zoom + s.pan.0) / k);
-            self.ui.set_text_y((at.1 * s.zoom + s.pan.1) / k);
-            self.ui.set_text_size(text_px(style.size) * s.zoom / k);
-            if style.filled {
-                self.ui.set_text_back(col(style.color));
-                self.ui.set_text_color(col(if dark { [15, 15, 15] } else { [255, 255, 255] }));
-            } else {
-                self.ui.set_text_back(Color::from_argb_u8(if dark { 110 } else { 40 }, 0, 0, 0));
-                self.ui.set_text_color(col(style.color));
-            }
-            self.ui.set_typing(true);
+            s.typing = Some(id);
         }
+        self.style_text_field();
+        self.ui.set_typing(true);
         self.sync();
         self.redraw();
         // The field becomes focusable only after the property change went through.

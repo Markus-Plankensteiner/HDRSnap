@@ -66,6 +66,8 @@ pub struct Style {
     /// Line width, or base size for text and step markers, in image pixels.
     pub size: f32,
     pub filled: bool,
+    /// Only for text without a filled background: a thin contrasting line around the letters.
+    pub outline: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -282,7 +284,7 @@ impl Document {
     pub fn new(w: u32, h: u32) -> Self {
         // Bigger pictures get thicker default lines so they look alike on screen.
         let size = ((w.max(h) as f32 / 480.0).round()).clamp(3.0, 8.0);
-        let style = Style { color: [255, 59, 72], size, filled: false };
+        let style = Style { color: [255, 59, 72], size, filled: false, outline: false };
         Self {
             w: w as f32,
             h: h as f32,
@@ -299,6 +301,13 @@ impl Document {
             revision: 0,
             content_revision: 0,
         }
+    }
+
+    /// Whether new texts get an outline.
+    pub fn with_outline(mut self, on: bool) -> Self {
+        self.style.outline = on;
+        self.styles.iter_mut().for_each(|s| s.outline = on);
+        self
     }
 
     pub fn revision_of_content(&self) -> u64 {
@@ -402,11 +411,22 @@ impl Document {
         self.styles[g] = self.style;
     }
 
+    /// Placing a text and typing it is one undo step, so styling it before it has any letters is not another one.
+    fn restyled_new_text(&mut self, f: &impl Fn(&mut Style)) -> bool {
+        match self.sel_mut() {
+            Some(Item { shape: Shape::Text { text, .. }, style, .. }) if text.is_empty() => f(style),
+            _ => return false,
+        }
+        self.content_revision += 1;
+        true
+    }
+
     /// Changes the current style and the selected item with it.
     pub fn set_style(&mut self, f: impl Fn(&mut Style)) {
         f(&mut self.style);
         self.remember_style();
-        if let Some(id) = self.selected {
+        if self.restyled_new_text(&f) {
+        } else if let Some(id) = self.selected {
             self.change(|c| {
                 if let Some(i) = c.items.iter_mut().find(|i| i.id == id) {
                     f(&mut i.style)
@@ -420,7 +440,8 @@ impl Document {
     pub fn set_style_live(&mut self, f: impl Fn(&mut Style)) {
         f(&mut self.style);
         self.remember_style();
-        if self.selected.is_some() && !self.is_dragging() {
+        if self.restyled_new_text(&f) {
+        } else if self.selected.is_some() && !self.is_dragging() {
             if self.before.is_none() {
                 self.before = Some(self.content.clone());
             }
@@ -834,6 +855,30 @@ mod tests {
         assert!(matches!(&d.content.items[0].shape, Shape::Text { text, .. } if text == "Hello"));
         d.undo();
         assert!(d.content.items.is_empty() && !d.can_undo());
+    }
+
+    #[test]
+    fn styling_a_text_while_typing_it_is_not_an_undo_step() {
+        let mut d = Document::new(800, 600).with_outline(true);
+        d.set_tool(Tool::Text);
+        let Click::EditText(id) = d.press((50.0, 50.0), 4.0, 0) else { panic!() };
+        assert!(d.item(id).unwrap().style.outline);
+        d.set_style(|s| s.outline = false);
+        d.set_style_live(|s| s.size = 9.0);
+        d.end_live();
+        d.set_text(id, "Hello", (60.0, 30.0));
+        let s = d.item(id).unwrap().style;
+        assert_eq!((s.outline, s.size), (false, 9.0));
+        d.undo();
+        assert!(d.content.items.is_empty() && !d.can_undo());
+        // Restyling a finished text is a step, and the next text looks the same.
+        d.redo();
+        d.select(Some(id));
+        d.set_style(|s| s.outline = true);
+        d.undo();
+        assert!(!d.item(id).unwrap().style.outline);
+        d.set_tool(Tool::Text);
+        assert!(d.style.outline);
     }
 
     #[test]

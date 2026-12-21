@@ -5,6 +5,8 @@ use crate::annotate::*;
 use crate::image8::Image8;
 use anyhow::Result;
 use std::cell::RefCell;
+use std::ffi::c_void;
+use std::rc::Rc;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
@@ -27,13 +29,63 @@ pub struct View {
 }
 
 #[derive(Clone, Copy, Default)]
-pub struct Extras {
+pub struct Extras<'a> {
     /// Screen pixels per interface pixel. Zero draws no selection frame, crop shade or checkerboard.
     pub ui_scale: f32,
     pub selected: Option<u64>,
     pub cropping: bool,
-    /// Being typed right now, so the text field shows it instead.
-    pub hide_text: Option<u64>,
+    /// Item and current content of the text being typed. The text field on top shows the letters, everything
+    /// around them is drawn here, so typing already looks like the result.
+    pub typing: Option<(u64, &'a str)>,
+}
+
+/// Collects the shapes of all letters of a text layout.
+#[implement(IDWriteTextRenderer)]
+struct Letters {
+    factory: ID2D1Factory1,
+    shapes: Rc<RefCell<Vec<Option<ID2D1Geometry>>>>,
+}
+
+impl IDWritePixelSnapping_Impl for Letters_Impl {
+    fn IsPixelSnappingDisabled(&self, _: *const c_void) -> windows::core::Result<BOOL> {
+        Ok(true.into())
+    }
+    fn GetCurrentTransform(&self, _: *const c_void, m: *mut DWRITE_MATRIX) -> windows::core::Result<()> {
+        unsafe { *m = DWRITE_MATRIX { m11: 1.0, m22: 1.0, ..Default::default() } };
+        Ok(())
+    }
+    fn GetPixelsPerDip(&self, _: *const c_void) -> windows::core::Result<f32> {
+        Ok(1.0)
+    }
+}
+
+impl IDWriteTextRenderer_Impl for Letters_Impl {
+    fn DrawGlyphRun(&self, _: *const c_void, x: f32, y: f32, _: DWRITE_MEASURING_MODE, run: *const DWRITE_GLYPH_RUN, _: *const DWRITE_GLYPH_RUN_DESCRIPTION, _: Ref<IUnknown>) -> windows::core::Result<()> {
+        unsafe {
+            let run = &*run;
+            let Some(face) = run.fontFace.as_ref() else { return Ok(()) };
+            let g = self.factory.CreatePathGeometry()?;
+            let sink = g.Open()?;
+            let some = |p: *const DWRITE_GLYPH_OFFSET| (!p.is_null()).then_some(p);
+            let advances = (!run.glyphAdvances.is_null()).then_some(run.glyphAdvances);
+            let backwards = run.bidiLevel % 2 == 1;
+            face.GetGlyphRunOutline(run.fontEmSize, run.glyphIndices, advances, some(run.glyphOffsets), run.glyphCount, run.isSideways.as_bool(), backwards, &sink)?;
+            sink.Close()?;
+            let place = Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: x, M32: y };
+            let g = self.factory.CreateTransformedGeometry(&g, &place)?;
+            self.shapes.borrow_mut().push(Some(g.cast()?));
+        }
+        Ok(())
+    }
+    fn DrawUnderline(&self, _: *const c_void, _: f32, _: f32, _: *const DWRITE_UNDERLINE, _: Ref<IUnknown>) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn DrawStrikethrough(&self, _: *const c_void, _: f32, _: f32, _: *const DWRITE_STRIKETHROUGH, _: Ref<IUnknown>) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn DrawInlineObject(&self, _: *const c_void, _: f32, _: f32, _: Ref<IDWriteInlineObject>, _: BOOL, _: BOOL, _: Ref<IUnknown>) -> windows::core::Result<()> {
+        Ok(())
+    }
 }
 
 pub struct Renderer {
@@ -41,6 +93,8 @@ pub struct Renderer {
     wic: IWICImagingFactory,
     dwrite: IDWriteFactory,
     round: ID2D1StrokeStyle,
+    /// Draws letters from their exact shapes, so they fit their outline to a fraction of a pixel.
+    exact: IDWriteRenderingParams,
     /// Hidden areas are costly to compute and rarely change. Keyed by everything they depend on.
     patches: RefCell<Vec<(PatchKey, Image8)>>,
     /// The last base picture averaged down for zoomed-out views: (picture, factor).
@@ -89,7 +143,8 @@ impl Renderer {
                 },
                 None,
             )?;
-            Ok(Renderer { d2d, wic, dwrite, round, patches: RefCell::new(Vec::new()), reduced: RefCell::new(None) })
+            let exact = dwrite.CreateCustomRenderingParams(1.8, 0.0, 0.0, DWRITE_PIXEL_GEOMETRY_FLAT, DWRITE_RENDERING_MODE_OUTLINE)?;
+            Ok(Renderer { d2d, wic, dwrite, round, exact, patches: RefCell::new(Vec::new()), reduced: RefCell::new(None) })
         }
     }
 
@@ -177,8 +232,13 @@ impl Renderer {
                     self.picture(&rt, base, (x0, y0, x1, y1), dst, v.zoom >= 1.0)?;
                 }
             }
-            for i in doc.items.iter().filter(|i| i.visible_at(ms) && ex.hide_text != Some(i.id)) {
-                self.item(&rt, i, base, base_id, v.zoom, ex.ui_scale > 0.0)?;
+            for i in doc.items.iter().filter(|i| i.visible_at(ms)) {
+                match (ex.typing, &i.shape) {
+                    (Some((id, text)), Shape::Text { at, .. }) if id == i.id => {
+                        self.text(&rt, *at, text, self.measure(text, i.style.size), i.style, false)?
+                    }
+                    _ => self.item(&rt, i, base, base_id, v.zoom, ex.ui_scale > 0.0)?,
+                }
             }
             if ex.ui_scale > 0.0 {
                 self.extras(&rt, doc, (base.w as f32, base.h as f32), v, ex, ms)?;
@@ -285,30 +345,10 @@ impl Renderer {
                     let b = rt.CreateSolidColorBrush(&col(0.4), None)?;
                     rt.DrawGeometry(&g, &b, marker_width(s.size), &self.round);
                 }
-                Shape::Text { at, text, size } => {
-                    let l = self.layout(text, s.size)?;
-                    let opt = D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
-                    if s.filled {
-                        let pad = text_px(s.size) * 0.28;
-                        let r = RectF::new(at.0 - pad, at.1 - pad * 0.4, size.0 + pad * 2.0, size.1 + pad * 0.8);
-                        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: d2d_rect(&r), radiusX: pad, radiusY: pad }, &brush);
-                        let ink = rt.CreateSolidColorBrush(&contrast(s.color), None)?;
-                        rt.DrawTextLayout(vec2(*at), &l, &ink, opt);
-                    } else {
-                        // A thin contrasting rim keeps text readable on any background.
-                        let mut c = contrast(s.color);
-                        c.a = 0.55;
-                        let rim = rt.CreateSolidColorBrush(&c, None)?;
-                        let d = (text_px(s.size) * 0.035).max(0.8 / zoom);
-                        for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)] {
-                            rt.DrawTextLayout(Vector2 { X: at.0 + dx * d, Y: at.1 + dy * d }, &l, &rim, D2D1_DRAW_TEXT_OPTIONS_NONE);
-                        }
-                        rt.DrawTextLayout(vec2(*at), &l, &brush, opt);
-                    }
-                }
+                Shape::Text { at, text, size } => self.text(rt, *at, text, *size, s, true)?,
                 Shape::Step { at, n } => {
                     let r = step_radius(s.size);
-                    let ink = contrast(s.color);
+                    let ink = color(contrast(s.color));
                     let e = D2D1_ELLIPSE { point: vec2(*at), radiusX: r, radiusY: r };
                     rt.FillEllipse(&e, &brush);
                     let ring = rt.CreateSolidColorBrush(&D2D1_COLOR_F { a: 0.9, ..ink }, None)?;
@@ -370,8 +410,45 @@ impl Renderer {
         Ok(())
     }
 
+    /// `letters`: false draws only the background or the outline.
+    unsafe fn text(&self, rt: &ID2D1RenderTarget, at: Pt, text: &str, size: (f32, f32), s: Style, letters: bool) -> Result<()> {
+        unsafe {
+            let brush = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None);
+            let l = self.layout(text, s.size)?;
+            let px = text_px(s.size);
+            if s.filled {
+                let pad = px * 0.28;
+                let r = RectF::new(at.0 - pad, at.1 - pad * 0.4, size.0 + pad * 2.0, size.1 + pad * 0.8);
+                rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: d2d_rect(&r), radiusX: pad, radiusY: pad }, &brush(color(s.color))?);
+            } else if s.outline {
+                let shapes = Rc::new(RefCell::new(Vec::new()));
+                let collect: IDWriteTextRenderer = Letters { factory: self.d2d.clone(), shapes: shapes.clone() }.into();
+                l.Draw(None, &collect, at.0, at.1)?;
+                let shapes = shapes.take();
+                if !shapes.is_empty() {
+                    // One shape for everything, so neighbouring letters share their outline.
+                    let all = self.d2d.cast::<ID2D1Factory>()?.CreateGeometryGroup(D2D1_FILL_MODE_WINDING, &shapes)?;
+                    // The inner half of the line disappears under the letters.
+                    let width = (px * 0.055).max(1.0) * 2.0;
+                    rt.DrawGeometry(&all, &brush(color(contrast(s.color)))?, width, &self.round);
+                }
+            }
+            if letters {
+                let ink = brush(color(text_ink(&s)))?;
+                if s.outline && !s.filled {
+                    rt.SetTextRenderingParams(&self.exact);
+                    rt.DrawTextLayout(vec2(at), &l, &ink, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP);
+                    rt.SetTextRenderingParams(None);
+                } else {
+                    rt.DrawTextLayout(vec2(at), &l, &ink, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Selection frame, handles and crop shade. These never reach an exported file.
-    unsafe fn extras(&self, rt: &ID2D1RenderTarget, doc: &Content, (iw, ih): (f32, f32), v: &View, ex: &Extras, ms: u32) -> Result<()> {
+    unsafe fn extras(&self, rt: &ID2D1RenderTarget, doc: &Content, (iw, ih): (f32, f32), v: &View, ex: &Extras<'_>, ms: u32) -> Result<()> {
         let u = ex.ui_scale / v.zoom; // one interface pixel in image units
         let c = |r: f32, g: f32, b: f32, a: f32| D2D1_COLOR_F { r, g, b, a };
         unsafe {
@@ -407,9 +484,14 @@ impl Renderer {
                     rect_handles(&k).into_iter().for_each(handle);
                 }
             }
-            if let Some(i) = doc.items.iter().find(|i| Some(i.id) == ex.selected && ex.hide_text != Some(i.id)) {
+            if let Some(i) = doc.items.iter().find(|i| Some(i.id) == ex.selected) {
                 if !matches!(i.shape, Shape::Line { .. }) {
-                    let b = i.bounds();
+                    let mut b = i.bounds();
+                    if let Some((_, text)) = ex.typing.filter(|t| t.0 == i.id) {
+                        let (w, h) = self.measure(text, i.style.size);
+                        // Wide enough to be noticed while it is still empty.
+                        (b.w, b.h) = (w.max(48.0 * u), h);
+                    }
                     let g = match i.shape {
                         Shape::Box(_) | Shape::Ellipse(_) if !i.style.filled => i.style.size / 2.0 + 3.0 * u,
                         Shape::Pen(_) => i.style.size / 2.0 + 4.0 * u,
@@ -462,10 +544,18 @@ fn whole(r: &RectF, base: &Image8) -> RectF {
     RectF::from_points(a, b).clip(base.w as f32, base.h as f32)
 }
 
-fn contrast(c: [u8; 3]) -> D2D1_COLOR_F {
+fn contrast(c: [u8; 3]) -> [u8; 3] {
     let l = c[0] as f32 * 0.299 + c[1] as f32 * 0.587 + c[2] as f32 * 0.114;
-    let v = if l > 150.0 { 0.06 } else { 1.0 };
-    D2D1_COLOR_F { r: v, g: v, b: v, a: 1.0 }
+    [if l > 150.0 { 15 } else { 255 }; 3]
+}
+
+/// The color of the letters themselves.
+pub fn text_ink(s: &Style) -> [u8; 3] {
+    if s.filled { contrast(s.color) } else { s.color }
+}
+
+fn color(c: [u8; 3]) -> D2D1_COLOR_F {
+    D2D1_COLOR_F { r: c[0] as f32 / 255.0, g: c[1] as f32 / 255.0, b: c[2] as f32 / 255.0, a: 1.0 }
 }
 
 /// Rounds off mouse jitter with quadratic midpoints.
@@ -537,7 +627,7 @@ mod tests {
     }
 
     fn item(shape: Shape, size: f32) -> Item {
-        Item { id: 1, shape, style: Style { color: [255, 0, 0], size, filled: false }, time: None }
+        Item { id: 1, shape, style: Style { color: [255, 0, 0], size, filled: false, outline: false }, time: None }
     }
 
     #[test]
@@ -578,6 +668,40 @@ mod tests {
         let out = r.export(&b, 1, &c, (300.0, 200.0), 0).unwrap();
         let red = out.px.chunks_exact(4).filter(|p| p[0] > 200 && p[1] < 60).count();
         assert!(red > 100, "{red}");
+    }
+
+    #[test]
+    fn outline_surrounds_every_letter_and_is_optional() {
+        let r = Renderer::new().unwrap();
+        let b = Image8::from_px(700, 200, [0u8, 0, 0, 255].repeat(140_000));
+        let draw = |outline: bool, text: &str| {
+            let (w, h) = r.measure(text, 20.0);
+            let mut i = item(Shape::Text { at: (20.0, 20.0), text: text.into(), size: (w, h) }, 20.0);
+            i.style.outline = outline;
+            r.export(&b, 1, &Content { items: vec![i], ..Default::default() }, (700.0, 200.0), 0).unwrap()
+        };
+        let red = |p: [u8; 4]| p[0] > 240 && p[1] < 20;
+        let white = |p: [u8; 4]| p[1] > 240;
+        let black = |p: [u8; 4]| p[0] < 15;
+        let count = |i: &Image8, f: &dyn Fn([u8; 4]) -> bool| i.px.chunks_exact(4).filter(|p| f([p[0], p[1], p[2], p[3]])).count();
+        // Accents and a second line are separate parts of the shape.
+        for text in ["Testing 85%", "\u{c4}\u{e9}j\nq"] {
+            let (with, without) = (draw(true, text), draw(false, text));
+            assert_eq!(count(&without, &white), 0, "no outline unless asked for");
+            assert!(count(&with, &white) > 1000);
+            // The letters keep their thickness.
+            let (a, b) = (count(&with, &red) as f32, count(&without, &red) as f32);
+            assert!((a / b - 1.0).abs() < 0.03, "{a} {b}");
+            for y in 2..198 {
+                for x in 2..698 {
+                    if red(with.pixel(x, y)) {
+                        for (nx, ny) in [(x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2)] {
+                            assert!(!black(with.pixel(nx, ny)), "gap in the outline at {nx},{ny}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

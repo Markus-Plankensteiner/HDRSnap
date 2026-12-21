@@ -128,7 +128,7 @@ mod tests {
         Item {
             id: 1,
             shape: Shape::Hide { rect: RectF::new(10.0, 10.0, 20.0, 20.0), mode: Hide::Solid },
-            style: Style { color: [255, 0, 0], size: 4.0, filled: true },
+            style: Style { color: [255, 0, 0], size: 4.0, filled: true, outline: false },
             time,
         }
     }
@@ -183,7 +183,7 @@ mod tests {
         let hide = |id, mode| Item {
             id,
             shape: Shape::Hide { rect: RectF::new(10.0 * id as f32, 10.0, 600.0, 440.0), mode },
-            style: Style { color: [0, 0, 0], size: 6.0, filled: false },
+            style: Style { color: [0, 0, 0], size: 6.0, filled: false, outline: false },
             time: None,
         };
         let c = Content { items: vec![hide(1, Hide::Pixelate), hide(2, Hide::Blur)], ..Default::default() };

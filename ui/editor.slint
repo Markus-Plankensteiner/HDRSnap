@@ -10,7 +10,7 @@ export component EditorWindow inherits Window {
     title: "HDRSnap editor";
     preferred-width: 1180px;
     preferred-height: 780px;
-    min-width: 860px;
+    min-width: 900px;
     min-height: 520px;
     background: Theme.bg;
     default-font-family: Theme.font;
@@ -23,8 +23,10 @@ export component EditorWindow inherits Window {
     in property <bool> can-redo;
     in property <bool> has-selection;
     in property <bool> can-fill;
+    in property <bool> can-outline;
     in property <bool> has-crop;
     in-out property <bool> filled;
+    in-out property <bool> outlined;
     in property <int> color-index: 0;
     in-out property <float> size: 4;
     in property <string> zoom-text: "100%";
@@ -53,9 +55,11 @@ export component EditorWindow inherits Window {
     in property <length> text-y;
     in property <length> text-size: 24px;
     in property <color> text-color: white;
-    in property <color> text-back: transparent;
     in-out property <string> text-value;
 
+    // Width of the window, set by the code. Asking for the width right here would be circular, because what is
+    // shown in the toolbar also decides how narrow the window may get.
+    in property <length> room: 1180px;
     out property <length> area-width: area.width;
     out property <length> area-height: area.height;
     in property <MouseCursor> cursor: crosshair;
@@ -65,6 +69,7 @@ export component EditorWindow inherits Window {
     callback size-changed(float);
     callback size-released;
     callback fill-changed(bool);
+    callback outline-changed(bool);
     callback undo;
     callback redo;
     callback delete;
@@ -186,7 +191,7 @@ export component EditorWindow inherits Window {
                                 border-width: 1px;
                                 border-color: #ffffff30;
                             }
-                            TouchArea { mouse-cursor: pointer; clicked => { root.pick-color(i); keys.focus(); } }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.pick-color(i); if (!root.typing) { keys.focus(); } } }
                         }
                     } }
                     if root.tool != 12: VerticalLayout { alignment: center; Separator { } }
@@ -200,14 +205,17 @@ export component EditorWindow inherits Window {
                     } }
                     if root.can-fill && root.tool != 12: VerticalLayout { alignment: center; Toggle { label: "Filled"; checked <=> root.filled; toggled(v) => { root.fill-changed(v); } } }
                     if root.can-fill && root.tool != 12: Text { text: "Filled"; color: Theme.muted; vertical-alignment: center; }
+                    if root.can-outline && root.tool != 12: VerticalLayout { alignment: center; Toggle { label: "Outline"; checked <=> root.outlined; toggled(v) => { root.outline-changed(v); } } }
+                    if root.can-outline && root.tool != 12: Text { text: "Outline"; color: Theme.muted; vertical-alignment: center; }
                     if root.tool == 12: Text { text: "Drag to crop. Move or resize the frame at any time."; color: Theme.muted; vertical-alignment: center; }
-                    if root.has-crop: VerticalLayout { alignment: center; Btn { text: "Remove crop"; clicked => { root.reset-crop(); } } }
+                    // Narrow windows keep the options and leave out what is less important.
+                    if root.has-crop && (root.tool == 12 || root.room > 1130px): VerticalLayout { alignment: center; Btn { text: "Remove crop"; clicked => { root.reset-crop(); } } }
                     if root.has-selection: VerticalLayout { alignment: center; HorizontalLayout { spacing: 2px;
                         IconButton { icon: Icons.duplicate; tip: "Duplicate (Ctrl+D)"; clicked => { root.duplicate(); } }
                         IconButton { icon: Icons.trash; tip: "Delete (Del)"; tint: Theme.danger; clicked => { root.delete(); } }
                     } }
                     Rectangle { horizontal-stretch: 1; }
-                    Text { text: root.info; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+                    if root.tool == 12 || root.room > 1000px: Text { text: root.info; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
                     VerticalLayout { alignment: center; HorizontalLayout { spacing: 0px;
                         IconButton { icon: Icons.minus; icon-size: 14px; tip: "Zoom out (Ctrl+-)"; clicked => { root.zoom-by(0.8); } }
                         Rectangle {
@@ -259,16 +267,7 @@ export component EditorWindow inherits Window {
                         return accept;
                     }
                 }
-                if root.typing: Rectangle {
-                    x: root.text-x - 6px;
-                    y: root.text-y - 2px;
-                    width: max(60px, input.preferred-width + 20px);
-                    height: input.preferred-height + 4px;
-                    border-width: 1px;
-                    border-radius: 4px;
-                    border-color: Theme.accent;
-                    background: root.text-back;
-                }
+                // Only the letters. Background, outline and frame are part of the picture below.
                 input := TextInput {
                     visible: root.typing;
                     enabled: root.typing;
@@ -281,6 +280,8 @@ export component EditorWindow inherits Window {
                     font-size: root.text-size;
                     font-weight: 600;
                     color: root.text-color;
+                    selection-background-color: Theme.accent.with-alpha(0.4);
+                    selection-foreground-color: root.text-color;
                     single-line: false;
                     wrap: no-wrap;
                     edited => { root.text-edited(self.text); }

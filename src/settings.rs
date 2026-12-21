@@ -53,6 +53,8 @@ pub struct Settings {
     pub gif_max_secs: u32,
     pub gif_countdown: u32,
     pub gif_cursor: bool,
+    /// Last choice in the editor, used for the next picture.
+    pub text_outline: bool,
     pub use_print_screen: bool,
     pub last_area: Option<RectI>,
     /// Windows' own Print Screen setting before HDRSnap changed it. Outer None: not changed by us.
@@ -74,6 +76,7 @@ impl Default for Settings {
             gif_max_secs: 60,
             gif_countdown: 3,
             gif_cursor: true,
+            text_outline: false,
             use_print_screen: true,
             last_area: None,
             snipping_backup: Backup::Untouched,

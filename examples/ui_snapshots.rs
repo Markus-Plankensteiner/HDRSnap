@@ -70,6 +70,8 @@ fn main() -> anyhow::Result<()> {
     for f in std::fs::read_dir(&saved)?.flatten() {
         std::fs::remove_file(f.path())?;
     }
+    // The editor remembers some choices. They must not end up in the user's settings.
+    unsafe { std::env::set_var("HDRSNAP_DATA", out.join("data")) };
     init_backend()?;
     let settings = Rc::new(RefCell::new(Settings { folder: saved.clone(), ..Default::default() }));
     let mut steps: std::collections::VecDeque<(u64, Step)> = Default::default();
@@ -291,6 +293,89 @@ fn main() -> anyhow::Result<()> {
         }
         check(n == 3, format!("{n} undo steps (expected 3)"));
         let _ = m.ui.hide();
+    });
+
+    // ---- typing looks like the finished text
+    let dark = Image8::from_px(1100, 620, [28u8, 28, 28, 255].repeat(1100 * 620));
+    let o = quietly(|| Editor::new(Media::Image(Arc::new(dark)), None, settings.clone()))?;
+    off(o.ui.window(), Some((1240.0, 780.0)));
+    o.ui.show()?;
+    let before: Rc<RefCell<Option<Image8>>> = Default::default();
+    // Number of pixels around the letters that clearly changed since the last picture. Leaves out the frame.
+    let changed = |o: &Editor, before: &RefCell<Option<Image8>>, keep: bool| {
+        let k = o.ui.window().scale_factor();
+        let at = |v: f32| (v * k) as i32;
+        let now = snapshot(o.ui.window()).unwrap().crop(at(298.0), at(342.0), at(480.0) as u32, at(114.0) as u32);
+        let n = before.borrow().as_ref().map_or(0, |b| b.px.chunks_exact(4).zip(now.px.chunks_exact(4)).filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 60)).count());
+        if keep {
+            *before.borrow_mut() = Some(now);
+        }
+        n
+    };
+    const TEXT: &str = "Test agj 85%";
+    for (name, outline, filled, color) in [("outline", true, false, 0), ("plain", false, false, 0), ("filled", false, true, 1)] {
+        step!(100, [o], {
+            o.ui.invoke_pick_tool(7);
+            o.ui.invoke_pick_color(color);
+            o.ui.invoke_size_changed(20.0);
+            o.ui.invoke_size_released();
+            click(o.ui.window(), (300.0, 400.0));
+        });
+        step!(100, [o], {
+            for c in TEXT.chars() {
+                key(o.ui.window(), &c.to_string());
+            }
+            // Options work in the middle of typing.
+            o.ui.invoke_fill_changed(filled);
+            o.ui.invoke_outline_changed(outline);
+        });
+        step!(150, [o, before, snap], {
+            check(o.ui.get_typing() && o.ui.get_text_value() == TEXT, format!("{name}: changing the style does not end typing"));
+            changed(&o, &before, true);
+            snap(o.ui.window(), &format!("text_{name}_typing.png"));
+            click(o.ui.window(), EMPTY);
+            o.ui.invoke_pick_tool(7);
+        });
+        step!(150, [o, before, snap], {
+            snap(o.ui.window(), &format!("text_{name}_done.png"));
+            let n = changed(&o, &before, false);
+            check(n < 1200, format!("{name}: finished text looks like it did while typing ({n} pixels differ)"));
+            o.ui.invoke_undo();
+            check(!o.ui.get_can_undo(), format!("{name}: placing, typing and styling is one undo step"));
+        });
+    }
+    let sett = settings.clone();
+    step!(50, [o, sett], {
+        check(!sett.borrow().text_outline, "the last outline choice is remembered".into());
+        // The switch itself, with the mouse and in the middle of typing.
+        o.ui.invoke_pick_tool(7);
+        o.ui.invoke_fill_changed(false);
+        click(o.ui.window(), (300.0, 400.0));
+    });
+    step!(100, [o], {
+        key(o.ui.window(), "a");
+        click(o.ui.window(), (551.0, 75.0));
+    });
+    step!(100, [o, sett], {
+        key(o.ui.window(), "b");
+        check(o.ui.get_typing() && o.ui.get_text_value() == "ab" && o.ui.get_outlined() && sett.borrow().text_outline, format!("clicking Outline while typing switches it on and typing goes on (\"{}\")", o.ui.get_text_value()));
+        click(o.ui.window(), EMPTY);
+        // The narrowest window with the most options in the toolbar.
+        o.ui.invoke_pick_tool(12);
+    });
+    step!(100, [o], {
+        drag(o.ui.window(), (200.0, 200.0), (900.0, 600.0));
+        o.ui.window().set_size(LogicalSize::new(900.0, 560.0));
+    });
+    step!(150, [o, snap], {
+        snap(o.ui.window(), "editor_narrow_crop.png");
+        o.ui.invoke_pick_tool(7);
+        click(o.ui.window(), (450.0, 300.0));
+    });
+    step!(150, [o, snap], {
+        key(o.ui.window(), "x");
+        snap(o.ui.window(), "editor_narrow.png");
+        let _ = o.ui.hide();
     });
 
     // ---- closing with unsaved changes
