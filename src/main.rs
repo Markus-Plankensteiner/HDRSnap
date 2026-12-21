@@ -13,6 +13,9 @@ fn main() {
         }
         return;
     }
+    if has("--quit") {
+        std::process::exit(shell::quit_other());
+    }
     // There is no console, so leave a trace that a bug report can include.
     std::panic::set_hook(Box::new(|info| {
         let text = format!("{} HDRSnap {}: {info}\r\n", winutil::timestamp(), env!("CARGO_PKG_VERSION"));

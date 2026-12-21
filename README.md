@@ -55,6 +55,7 @@ afterwards, because Windows remembers where the file was. The icon sits next to 
 | `--background` | Start without a window |
 | `--capture` | Open the selection in the copy that is already running |
 | `--settings` | Open the settings |
+| `--quit` | Quit the copy that is running, after asking about unsaved work. Exit code 0: closed, 1: still running, 2: was not running |
 | `--uninstall` | Put back the Windows Print Screen setting and remove the automatic start |
 
 To remove HDRSnap, quit it, run `hdrsnap.exe --uninstall`, then delete the file. Settings are in

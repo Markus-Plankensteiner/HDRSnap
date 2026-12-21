@@ -1,4 +1,4 @@
-//! Drives the finished program with real key presses and mouse input: screenshot, repeat, pin, GIF, editor.
+//! Drives the finished program with real key presses and mouse input: screenshot, repeat, pin, GIF, editor, quit.
 //! Everything is captured from a test pattern this program shows itself. It waits until the computer is
 //! idle and stops at once when somebody uses the mouse or keyboard.
 //! Usage: app_e2e <hdrsnap.exe> <work folder> [idle ms] [longest wait in s]
@@ -305,6 +305,16 @@ fn test(out: &Path, pid: u32) {
     println!("info   process afterwards: {}", String::from_utf8_lossy(&o.stdout).trim());
 }
 
+fn wait_exit(app: &mut std::process::Child) -> Option<i32> {
+    for _ in 0..30 {
+        if let Ok(Some(s)) = app.try_wait() {
+            return s.code();
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
 fn main() {
     hdrsnap::capture::init_process();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -350,7 +360,12 @@ fn main() {
         }
         Err(_) => println!("FAIL   the test itself crashed"),
     }
-    println!("info   program still running: {}", matches!(app.try_wait(), Ok(None)));
+    // By now the editor has used the graphics card, which once made the program crash while closing.
+    let quit = std::process::Command::new(&args[0]).arg("--quit").status().ok().and_then(|s| s.code());
+    let code = wait_exit(&mut app);
+    check(quit == Some(0) && code == Some(0), &format!("--quit closes the program cleanly (answer {quit:?}, exit code {code:?})"));
+    let again = std::process::Command::new(&args[0]).arg("--quit").status().ok().and_then(|s| s.code());
+    check(again == Some(2), &format!("--quit says when nothing is running (answer {again:?})"));
     let _ = app.kill();
     let _ = app.wait();
 }

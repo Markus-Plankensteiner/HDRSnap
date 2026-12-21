@@ -82,7 +82,7 @@ impl Shell {
 const MSG_CMD: u32 = WM_APP + 1;
 const MSG_TRAY: u32 = WM_APP + 2;
 const MSG_ACTION: u32 = WM_APP + 3;
-/// Another copy of HDRSnap was started. wParam 1: open settings, 0: open the overlay.
+/// Another copy of HDRSnap was started. wParam 2: quit, 1: open settings, 0: open the overlay.
 pub const MSG_SECOND: u32 = WM_APP + 4;
 pub const WINDOW_CLASS: PCWSTR = w!("HDRSnapShell");
 
@@ -465,6 +465,7 @@ fn main_loop(shell: &Shell, rx: Receiver<Cmd>, mut cfg: Config, on: &dyn Fn(Even
             match (m, w) {
                 (WM_HOTKEY, id) => hotkey(id as i32, &mut cfg),
                 (MSG_SECOND, 1) => on(Event::Settings),
+                (MSG_SECOND, 2) => on(Event::Quit),
                 (MSG_SECOND, _) | (MSG_ACTION, ACT_TRAY_CLICK) => open(Media::Image, &mut cfg),
                 (MSG_ACTION, ACT_TRAY_MENU) => match tray_menu(hwnd, cfg.last.is_some()) {
                     1 => open(Media::Image, &mut cfg),
@@ -511,6 +512,21 @@ pub fn wake_other(settings: bool) -> bool {
             }
             Err(_) => false,
         }
+    }
+}
+
+/// Does the same as "Quit HDRSnap" in the tray menu of the running copy, including the question about unsaved
+/// work, and waits for it. Returns the exit code of `--quit`: 0 closed, 1 still running, 2 there was none.
+pub fn quit_other() -> i32 {
+    unsafe {
+        let Ok(h) = FindWindowW(WINDOW_CLASS, None) else { return 2 };
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else { return 1 };
+        let sent = PostMessageW(Some(h), MSG_SECOND, WPARAM(2), LPARAM(0)).is_ok();
+        let gone = sent && WaitForSingleObject(process, 10_000) == WAIT_OBJECT_0;
+        let _ = CloseHandle(process);
+        if gone { 0 } else { 1 }
     }
 }
 
