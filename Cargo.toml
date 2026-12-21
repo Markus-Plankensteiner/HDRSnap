@@ -3,6 +3,7 @@ name = "hdrsnap"
 version = "0.1.0"
 edition = "2024"
 description = "HDR-correct screenshots and GIF recording for Windows"
+license = "MIT"
 default-run = "hdrsnap"
 
 [lib]

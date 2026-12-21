@@ -91,6 +91,10 @@ shortcut" prevents that.
 | `annotate.rs`, `render.rs`, `editor.rs` | Editing |
 | `app.rs`, `ui/` | Windows, preview, pins, history and settings |
 
+## License
+
+HDRSnap is under the [MIT license](LICENSE): do with it what you like, as long as the license text stays with it.
+
 ## Third-party software
 
 The interface uses [Slint](https://slint.dev) under its royalty-free license, which asks for the "Made with Slint"
