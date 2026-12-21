@@ -519,7 +519,19 @@ pub fn wake_other(settings: bool) -> bool {
 /// work, and waits for it. Returns the exit code of `--quit`: 0 closed, 1 still running, 2 there was none.
 pub fn quit_other() -> i32 {
     unsafe {
-        let Ok(h) = FindWindowW(WINDOW_CLASS, None) else { return 2 };
+        // A copy that is still starting has no window yet.
+        let start = std::time::Instant::now();
+        let h = loop {
+            if let Ok(h) = FindWindowW(WINDOW_CLASS, None) {
+                break h;
+            }
+            let Ok(m) = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, INSTANCE) else { return 2 };
+            let _ = CloseHandle(m);
+            if start.elapsed().as_secs() >= 10 {
+                return 1;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
         let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else { return 1 };
@@ -530,10 +542,12 @@ pub fn quit_other() -> i32 {
     }
 }
 
+const INSTANCE: PCWSTR = w!("Local\\HDRSnap.SingleInstance");
+
 /// Exactly one HDRSnap per user session. Keep the returned handle alive.
 pub fn single_instance() -> Option<HANDLE> {
     unsafe {
-        let h = CreateMutexW(None, false, w!("Local\\HDRSnap.SingleInstance")).ok()?;
+        let h = CreateMutexW(None, false, INSTANCE).ok()?;
         (GetLastError() != ERROR_ALREADY_EXISTS).then_some(h)
     }
 }

@@ -99,6 +99,8 @@ Rules for new tests:
   being written.
 - **Graphics devices have to be released before the program ends.** The driver crashes otherwise. See the end of
   `app::run` and `render::release`.
+- **`hdrsnap.exe` has to run without the Visual C++ runtime installed.** `.cargo/config.toml` builds it in. A
+  `RUSTFLAGS` environment variable replaces that setting without a warning, so leave it unset for a build.
 - **The "Made with Slint" badge in the settings has to stay.** The Slint license asks for it. Check the license of every
   new library as well, the project is MIT.
 - **Slint updates later than you expect.** `changed` callbacks and redraws run after the current event. Focus a field

@@ -44,9 +44,10 @@ You need [Rust](https://rustup.rs) and the Visual Studio C++ build tools. In the
 cargo build --release
 ```
 
-`hdrsnap.exe` is a single file and needs no installation. Copy it out of `target`, which is only a build folder, to
-a place where it can stay, then start it. If you want it to start with Windows, turn that on in the settings
-afterwards, because Windows remembers where the file was. The icon sits next to the clock.
+`hdrsnap.exe` is a single file and needs no installation, on other computers with Windows 11 as well. Copy it
+out of `target`, which is only a build folder, to a place where it can stay, then start it. If you want it to
+start with Windows, turn that on in the settings afterwards, because Windows remembers where the file was. The
+icon sits next to the clock.
 
 ## Options and removal
 

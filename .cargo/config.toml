@@ -1,0 +1,4 @@
+# Builds the Visual C++ runtime into the program. Without this, hdrsnap.exe only starts on computers that have
+# VCRUNTIME140.dll, which Windows does not bring along.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
