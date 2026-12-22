@@ -4,6 +4,7 @@ use crate::capture::{Capturer, init_thread};
 use crate::geom::RectI;
 use crate::image8::Image8;
 use crate::overlay::{self, Media, Options, Outcome};
+use crate::settings::Magnifier;
 use crate::winutil::*;
 use anyhow::{Context, Result};
 use std::cell::{Cell, RefCell};
@@ -57,6 +58,7 @@ pub struct Config {
     pub print_screen: bool,
     pub knee: f32,
     pub last: Option<RectI>,
+    pub magnifier: Magnifier,
 }
 
 #[derive(Clone)]
@@ -410,7 +412,7 @@ fn main_loop(shell: &Shell, rx: Receiver<Cmd>, mut cfg: Config, on: &dyn Fn(Even
             on(Event::StopRecording);
             return;
         }
-        let r = overlay::run(&cap, &Options { media, last: cfg.last, knee: cfg.knee });
+        let r = overlay::run(&cap, &Options { media, last: cfg.last, knee: cfg.knee, magnifier: cfg.magnifier });
         cap.trim();
         // Pressing the key again while the overlay is open does nothing.
         PENDING.take();

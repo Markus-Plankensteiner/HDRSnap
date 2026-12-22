@@ -4,7 +4,8 @@
 //! Usage: app_e2e <hdrsnap.exe> <work folder> [idle ms] [longest wait in s]
 
 use hdrsnap::image8::Image8;
-use hdrsnap::settings::Settings;
+use hdrsnap::geom::RectI;
+use hdrsnap::settings::{Magnifier, Settings};
 use hdrsnap::winutil::{cursor_pos, wide};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
@@ -248,6 +249,32 @@ fn test(out: &Path, pid: u32) {
     press(None, VK_ESCAPE);
     let gone = wait(2, || class_window(w!("HDRSnapOverlay")).is_none().then_some(())).is_some();
     check(opened && gone, "Esc closes the overlay");
+
+    // The settings of this test show the zoomed view only while Ctrl is held.
+    let cap = hdrsnap::capture::Capturer::new();
+    move_to(PAT.0 + 30, PAT.1 + 30);
+    pause(100);
+    press(None, VK_SNAPSHOT);
+    let opened = wait(2, overlay_open).is_some();
+    let look = || {
+        pause(250);
+        // Right below the pointer, where the zoomed view appears. The screen is frozen, so nothing else changes.
+        hdrsnap::overlay::capture_rect(&cap, RectI::new(PAT.0 + 50, PAT.1 + 50, PAT.0 + 390, PAT.1 + 430), 0.75).ok()
+    };
+    let before = look();
+    key(VK_CONTROL, false);
+    let held = look();
+    key(VK_CONTROL, true);
+    let after = look();
+    let changed = |a: &Option<Image8>, b: &Option<Image8>| {
+        a.as_ref().zip(b.as_ref()).map(|(a, b)| a.px.chunks(4).zip(b.px.chunks(4)).filter(|(a, b)| a != b).count())
+    };
+    let (on, off) = (changed(&before, &held), changed(&before, &after));
+    check(opened && on.is_some_and(|n| n > 2000) && off == Some(0), &format!("holding Ctrl shows the zoomed view, releasing hides it ({on:?} and {off:?} pixels differ)"));
+    press(None, VK_ESCAPE);
+    wait(2, || class_window(w!("HDRSnapOverlay")).is_none().then_some(()));
+    pause(200);
+
     // Starting the program again has to reach the copy that is running, without any key press before it.
     let _ = std::process::Command::new(std::env::args().nth(1).unwrap()).arg("--capture").status();
     check(wait(2, overlay_open).is_some(), "starting it again with --capture opens the overlay, with keyboard focus");
@@ -260,6 +287,8 @@ fn test(out: &Path, pid: u32) {
     check(wait(2, overlay_open).is_some(), "Ctrl+Print Screen opens the overlay");
     pause(150);
     drag(a, b);
+    // Recordings include the pointer, and its tip would cover the corner that is checked below.
+    move_to(b.0 + 30, b.1 + 30);
     check(wait(2, || window("HDRSnap recording")).is_some(), "recording controls are visible");
     pause(1000 + 2600);
     press(None, VK_SNAPSHOT);
@@ -317,6 +346,7 @@ fn wait_exit(app: &mut std::process::Child) -> Option<i32> {
 
 fn main() {
     hdrsnap::capture::init_process();
+    hdrsnap::capture::init_thread();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let work = PathBuf::from(&args[1]);
     let num = |i: usize, d: u32| args.get(i).and_then(|a| a.parse().ok()).unwrap_or(d);
@@ -328,7 +358,7 @@ fn main() {
         }
     }
     // The clipboard belongs to the user, so copying is off here and tested separately.
-    let s = Settings { folder: out.clone(), auto_copy: false, gif_countdown: 1, first_run_done: true, ..Default::default() };
+    let s = Settings { folder: out.clone(), auto_copy: false, gif_countdown: 1, magnifier: Magnifier::WithCtrl, first_run_done: true, ..Default::default() };
     std::fs::write(data.join("settings.json"), serde_json::to_vec(&s).unwrap()).unwrap();
     let t = Instant::now();
     while idle_ms() < num(2, 8000) {

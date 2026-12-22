@@ -57,7 +57,8 @@ const PALETTE: [[u8; 3]; 8] = [
     [20, 21, 25],
 ];
 
-const TOOLS: [Tool; 13] = [
+/// In the order of `Tools.all` in theme.slint.
+pub const TOOLS: [Tool; 13] = [
     Tool::Select,
     Tool::Arrow,
     Tool::Line,
@@ -137,7 +138,9 @@ impl Editor {
     pub fn new(media: Media, path: Option<PathBuf>, settings: Rc<RefCell<Settings>>) -> Result<Rc<Editor>> {
         let ui = EditorWindow::new()?;
         let (w, h) = media.size();
-        let doc = Document::new(w, h).with_outline(settings.borrow().text_outline);
+        let mut doc = Document::new(w, h).with_outline(settings.borrow().text_outline);
+        // Start with the first drawing tool that is not switched off.
+        doc.set_tool(TOOLS[1..].iter().copied().find(|t| settings.borrow().shows_tool(*t)).unwrap_or(Tool::Select));
         ui.set_is_gif(media.is_gif());
         ui.set_palette(ModelRc::new(VecModel::from_iter(PALETTE.map(|c| Color::from_rgb_u8(c[0], c[1], c[2])))));
         let ed = Rc::new(Editor {
@@ -173,6 +176,7 @@ impl Editor {
             on_close: RefCell::new(None),
         });
         ed.connect();
+        ed.ui.set_tools_hidden(hidden_tools(&ed.settings.borrow()));
         EDITORS.with_borrow_mut(|l| l.push((ed.id, Rc::downgrade(&ed))));
         ed.sync();
         Ok(ed)
@@ -392,6 +396,18 @@ impl Editor {
 
     fn pick_tool(self: &Rc<Self>, t: Tool) {
         self.edit(|s| s.doc.set_tool(t));
+    }
+
+    /// After tools were switched on or off in the settings.
+    pub fn tools_changed(self: &Rc<Self>) {
+        let (model, usable) = {
+            let s = self.settings.borrow();
+            (hidden_tools(&s), s.shows_tool(self.st.borrow().doc.tool))
+        };
+        self.ui.set_tools_hidden(model);
+        if !usable {
+            self.pick_tool(Tool::Select);
+        }
     }
 
     // ---- view
@@ -722,7 +738,7 @@ impl Editor {
         } else if t == " " && self.ui.get_is_gif() {
             let on = !self.st.borrow().playing;
             self.play(on);
-        } else if let Some(i) = (low.len() == 1).then(|| TOOL_KEYS.find(&low)).flatten() {
+        } else if let Some(i) = (low.len() == 1).then(|| TOOL_KEYS.find(&low)).flatten().filter(|i| self.settings.borrow().shows_tool(TOOLS[*i])) {
             self.pick_tool(TOOLS[i]);
         } else {
             return false;
@@ -986,6 +1002,11 @@ impl Editor {
             ed.finished(what, Some(path), content, r);
         });
     }
+}
+
+/// Which of `TOOLS` are switched off, for the interface.
+pub fn hidden_tools(s: &Settings) -> ModelRc<bool> {
+    ModelRc::new(VecModel::from_iter(TOOLS.map(|t| !s.shows_tool(t))))
 }
 
 /// Checks a channel from the event loop until the result arrives.

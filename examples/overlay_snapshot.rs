@@ -56,6 +56,7 @@ fn main() -> Result<()> {
         monitors: vec![RectI::new(0, 0, w as i32, h as i32)],
         windows: vec![WinInfo { hwnd: 1, rect: RectI::new(200, 250, 900, 800) }, WinInfo { hwnd: 2, rect: RectI::new(1000, 400, 1700, 950) }],
         last: Some(RectI::new(0, 0, 100, 100)),
+        magnify: true,
     };
     let sw = |st: &State| -> Result<[u8; 4]> {
         let (x, y) = st.cursor;
@@ -66,5 +67,7 @@ fn main() -> Result<()> {
     st.cursor = (1600, 860);
     st.media = Media::Gif;
     render_offscreen(&frame, &st, 0, 1.5, Some(sw(&st)?))?.save_png(&out.join("overlay_drag_gif.png"))?;
+    st.magnify = false;
+    render_offscreen(&frame, &st, 0, 1.5, None)?.save_png(&out.join("overlay_no_magnifier.png"))?;
     Ok(())
 }

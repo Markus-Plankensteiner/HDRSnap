@@ -1,6 +1,7 @@
 //! Presses Print Screen for real and checks that HDRSnap's overlay opens and Snipping Tool does not.
 //! Waits for a moment without user input first, and closes the overlay again with Esc.
 
+use hdrsnap::settings::Magnifier;
 use hdrsnap::shell::{self, Config, Event};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -70,7 +71,7 @@ fn main() {
     }
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let l = log.clone();
-    let sh = shell::spawn(Config { print_screen: true, knee: 0.75, last: None }, move |e| {
+    let sh = shell::spawn(Config { print_screen: true, knee: 0.75, last: None, magnifier: Magnifier::Always }, move |e| {
         l.lock().unwrap().push(match e {
             Event::Hotkeys(s) => format!("hotkeys {s:?}"),
             Event::Error(e) => format!("error {e}"),

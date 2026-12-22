@@ -5,6 +5,7 @@
 use hdrsnap::editor::{Editor, Media};
 use hdrsnap::frames::Frames;
 use hdrsnap::image8::Image8;
+use hdrsnap::annotate::Tool;
 use hdrsnap::settings::Settings;
 use hdrsnap::ui::*;
 use slint::platform::{PointerEventButton as B, WindowEvent as E};
@@ -378,6 +379,33 @@ fn main() -> anyhow::Result<()> {
         let _ = o.ui.hide();
     });
 
+    // ---- tools that are switched off
+    let few = Rc::new(RefCell::new(Settings { folder: saved.clone(), ..Default::default() }));
+    for t in [Tool::Arrow, Tool::Line, Tool::Ellipse, Tool::Marker, Tool::Blur, Tool::Pixelate, Tool::Crop] {
+        few.borrow_mut().show_tool(t, false);
+    }
+    let h = quietly(|| Editor::new(Media::Image(Arc::new(picture.clone())), None, few.clone()))?;
+    off(h.ui.window(), Some((1000.0, 640.0)));
+    h.ui.show()?;
+    step!(200, [h, snap], {
+        snap(h.ui.window(), "editor_few_tools.png");
+        check(h.ui.get_tool() == 3, format!("the editor starts with the first tool that is on ({})", h.ui.get_tool()));
+        key(h.ui.window(), "x");
+        check(h.ui.get_tool() == 3, "the key of a tool that is off does nothing".into());
+        key(h.ui.window(), "r");
+        check(h.ui.get_tool() == 11, "the key of a tool that is on still works".into());
+        few.borrow_mut().show_tool(Tool::Redact, false);
+        few.borrow_mut().show_tool(Tool::Crop, true);
+        h.tools_changed();
+        check(h.ui.get_tool() == 0, "switching off the current tool goes back to Select".into());
+        key(h.ui.window(), "c");
+        check(h.ui.get_tool() == 12, "a tool can be switched on while the editor is open".into());
+    });
+    step!(100, [h, snap], {
+        snap(h.ui.window(), "editor_few_tools_changed.png");
+        let _ = h.ui.hide();
+    });
+
     // ---- closing with unsaved changes
     let c = quietly(|| Editor::new(Media::Image(Arc::new(picture.clone())), None, settings.clone()))?;
     off(c.ui.window(), Some((1000.0, 640.0)));
@@ -427,6 +455,11 @@ fn main() -> anyhow::Result<()> {
     set.set_version("0.1.0".into());
     set.set_hotkey_status("Working. Print Screen: screenshot, Ctrl+Print Screen: GIF, Shift+Print Screen: last area again.".into());
     set.set_screens("Screen 1: 3840 × 2160, HDR, normal white 200 nits, peak 800 nits".into());
+    set.set_magnifier(1);
+    set.set_tools_hidden(ModelRc::new(VecModel::from_iter((0..13).map(|i| i == 9))));
+    let toggled = Rc::new(RefCell::new(Vec::new()));
+    let log = toggled.clone();
+    set.on_tool_toggled(move |i, on| log.borrow_mut().push((i, on)));
     off(set.window(), Some((720.0, 1330.0)));
     set.show()?;
     let hist = quietly(HistoryWindow::new)?;
@@ -446,6 +479,17 @@ fn main() -> anyhow::Result<()> {
         snap(pin.window(), "pin.png");
         snap(set.window(), "settings.png");
         snap(hist.window(), "history.png");
+        // Arrow off and on again, Blur on, then the zoomed view.
+        for at in [(318.0, 756.0), (318.0, 756.0), (658.0, 840.0), (650.0, 601.0)] {
+            click(set.window(), at);
+        }
+        let t = toggled.borrow().clone();
+        check(t == [(1, false), (1, true), (9, true)], format!("the switches of the editor tools report the right tool ({t:?})"));
+        check(set.get_magnifier() == 2, format!("the zoomed view can be set to Never ({})", set.get_magnifier()));
+        set.window().dispatch_event(E::PointerScrolled { position: P::new(300.0, 600.0), delta_x: 0.0, delta_y: -2000.0 });
+        let set = set.clone_strong();
+        let snap = snap.clone();
+        Timer::single_shot(Duration::from_millis(100), move || snap(set.window(), "settings_end.png"));
     });
 
     // ---- the buttons of a pinned picture stay while the pointer is on them

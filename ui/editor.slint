@@ -1,4 +1,4 @@
-import { Theme, Icons, Icon, IconButton, Btn, Segments, Slide, RangeBar, Separator, Tip, TipLayer, Toggle } from "theme.slint";
+import { Theme, Icons, Icon, IconButton, Btn, Segments, Slide, RangeBar, Separator, Tip, TipLayer, Toggle, Tools } from "theme.slint";
 
 component ToolButton inherits IconButton {
     in property <int> id;
@@ -18,6 +18,8 @@ export component EditorWindow inherits Window {
     icon: @image-url("../assets/icon.png");
 
     in-out property <int> tool: 1;
+    // Tools switched off in the settings.
+    in property <[bool]> tools-hidden;
     in property <image> canvas;
     in property <bool> can-undo;
     in property <bool> can-redo;
@@ -131,27 +133,20 @@ export component EditorWindow inherits Window {
                         IconButton { icon: Icons.redo; tip: "Redo (Ctrl+Y)"; enabled: root.can-redo; clicked => { root.redo(); } }
                     } }
                     Rectangle { horizontal-stretch: 1; }
-                    VerticalLayout { alignment: center; HorizontalLayout { spacing: 2px;
-                        for t in [
-                            { id: 0, icon: Icons.select, tip: "Select and move (V, or hold Ctrl)" },
-                            { id: 1, icon: Icons.arrow, tip: "Arrow (A)" },
-                            { id: 2, icon: Icons.line, tip: "Line (L)" },
-                            { id: 3, icon: Icons.box, tip: "Box (B)" },
-                            { id: 4, icon: Icons.ellipse, tip: "Ellipse (E)" },
-                            { id: 5, icon: Icons.pen, tip: "Pen (P)" },
-                            { id: 6, icon: Icons.marker, tip: "Highlighter (H)" },
-                            { id: 7, icon: Icons.text, tip: "Text (T)" },
-                            { id: 8, icon: Icons.step, tip: "Numbered step (N)" },
-                            { id: 9, icon: Icons.blur, tip: "Blur (U)" },
-                            { id: 10, icon: Icons.pixelate, tip: "Pixelate (X)" },
-                            { id: 11, icon: Icons.redact, tip: "Redact with a solid bar (R)" },
-                            { id: 12, icon: Icons.crop, tip: "Crop (C)" },
-                        ]: ToolButton {
-                            id: t.id;
-                            current: root.tool;
-                            icon: t.icon;
-                            tip: t.tip;
-                            clicked => { root.pick-tool(t.id); keys.focus(); }
+                    VerticalLayout { alignment: center; HorizontalLayout {
+                        for t[i] in Tools.all: HorizontalLayout {
+                            // The gap belongs to the button, so tools that are switched off leave none behind.
+                            if !root.tools-hidden[i]: HorizontalLayout {
+                                padding-left: 1px;
+                                padding-right: 1px;
+                                ToolButton {
+                                    id: i;
+                                    current: root.tool;
+                                    icon: t.icon;
+                                    tip: t.tip;
+                                    clicked => { root.pick-tool(i); keys.focus(); }
+                                }
+                            }
                         }
                     } }
                     Rectangle { horizontal-stretch: 1; }

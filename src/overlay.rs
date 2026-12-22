@@ -6,6 +6,7 @@
 use crate::capture::{Capturer, Frame, Gpu, Monitor};
 use crate::geom::RectI;
 use crate::image8::Image8;
+use crate::settings::Magnifier;
 use crate::tonemap::{RawFormat, ToneMapper, srgb_decode};
 use crate::winutil::*;
 use anyhow::{Context, Result, bail};
@@ -56,6 +57,7 @@ pub struct Options {
     pub media: Media,
     pub last: Option<RectI>,
     pub knee: f32,
+    pub magnifier: Magnifier,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +96,8 @@ pub struct State {
     pub monitors: Vec<RectI>,
     pub windows: Vec<WinInfo>,
     pub last: Option<RectI>,
+    /// Show the enlarged pixels next to the pointer.
+    pub magnify: bool,
 }
 
 pub enum Target {
@@ -332,7 +336,7 @@ impl Painter {
                 }
             }
 
-            if here && !on_bar && st.pick == Pick::Area {
+            if here && !on_bar && st.pick == Pick::Area && st.magnify {
                 self.magnifier(st, swatch, accent)?;
             }
             if index == st.bar_monitor && st.drag_from.is_none() {
@@ -786,6 +790,15 @@ pub fn capture_rect(cap: &Capturer, rect: RectI, knee: f32) -> Result<Image8> {
     crop_frames(&refs, rect.intersect(&bounds), knee)
 }
 
+fn magnify(m: Magnifier) -> bool {
+    match m {
+        Magnifier::Always => true,
+        // The key itself, not what this window was told: the overlay may be without the keyboard focus.
+        Magnifier::WithCtrl => unsafe { GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 },
+        Magnifier::Never => false,
+    }
+}
+
 /// Freezes the screen and lets the user choose. Blocks the calling thread, which must own a message queue.
 pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
     let windows = list_windows();
@@ -813,6 +826,7 @@ pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
         last: opt.last.filter(|r| monitors.iter().any(|m| m.intersect(r) == *r) || opt.media == Media::Image),
         monitors,
         windows,
+        magnify: magnify(opt.magnifier),
     };
     st.last = st.last.filter(|r| st.desktop().intersect(r) == *r);
     st.bar_monitor = st.monitor_at(st.cursor);
@@ -826,7 +840,7 @@ pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
         Some(ToneMapper::single_pixel(f.white, &raw))
     };
     let draw = |st: &State| -> Result<()> {
-        let sw = if st.pick == Pick::Area { swatch(st) } else { None };
+        let sw = if st.pick == Pick::Area && st.magnify { swatch(st) } else { None };
         panes.iter().enumerate().try_for_each(|(i, p)| p.present(st, i, sw))
     };
 
@@ -889,6 +903,7 @@ pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
         unsafe {
             if !PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if dirty {
+                    st.magnify = magnify(opt.magnifier);
                     draw(&st)?;
                     dirty = false;
                 } else {
@@ -1019,6 +1034,8 @@ pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
                 }
                 dirty = true;
             }
+            // Pressing Ctrl is covered by the keys above.
+            WM_KEYUP if msg.wParam.0 == VK_CONTROL.0 as usize => dirty = true,
             _ => unsafe {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
@@ -1046,6 +1063,7 @@ mod tests {
                 WinInfo { hwnd: 3, rect: RectI::new(1200, 0, 1500, 300) },
             ],
             last: None,
+            magnify: true,
         }
     }
 

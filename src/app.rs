@@ -1,12 +1,12 @@
 //! Ties everything together on the interface thread.
 
 use crate::annotate::Content;
-use crate::editor::{Editor, Media, next_media_id};
+use crate::editor::{Editor, Media, TOOLS, hidden_tools, next_media_id};
 use crate::frames::Frames;
 use crate::geom::RectI;
 use crate::image8::{Image8, write_file};
 use crate::overlay::Media as Kind;
-use crate::settings::{self, Highlights, Settings};
+use crate::settings::{self, Highlights, Magnifier, Settings};
 use crate::shell::{self, Cmd, Event, HotkeyState, Shell};
 use crate::ui::*;
 use crate::{clipboard, export, recorder, winutil};
@@ -125,7 +125,7 @@ pub fn run(background: bool, open_settings: bool) -> Result<()> {
 }
 
 fn shell_config(s: &Settings) -> shell::Config {
-    shell::Config { print_screen: s.use_print_screen, knee: s.highlights.knee(), last: s.last_area }
+    shell::Config { print_screen: s.use_print_screen, knee: s.highlights.knee(), last: s.last_area, magnifier: s.magnifier }
 }
 
 /// Counts screenshots and recordings that are still being written.
@@ -759,6 +759,15 @@ impl App {
                     a.refresh_settings();
                 })
             });
+            ui.on_tool_toggled(|i, on| {
+                with_app(|a| {
+                    a.settings.borrow_mut().show_tool(TOOLS[i.clamp(0, 12) as usize], on);
+                    a.save_settings();
+                    for (_, ed) in a.editors.borrow().iter() {
+                        ed.tools_changed();
+                    }
+                })
+            });
             ui.on_open_folder(|| with_app(|a| winutil::open_folder(&a.settings.borrow().folder)));
             ui.on_open_history(|| with_app(|a| a.show_history()));
             ui.on_pick_folder(|| {
@@ -797,6 +806,8 @@ impl App {
         ui.set_auto_copy(s.auto_copy);
         ui.set_auto_save(s.auto_save);
         ui.set_show_preview(s.show_preview);
+        ui.set_magnifier(s.magnifier as i32);
+        ui.set_tools_hidden(hidden_tools(&s));
         ui.set_highlights(s.highlights as i32);
         ui.set_fps(near(&FPS, s.gif_fps));
         ui.set_max_len(near(&LENGTHS, s.gif_max_secs));
@@ -825,6 +836,7 @@ impl App {
             s.auto_copy = ui.get_auto_copy();
             s.auto_save = ui.get_auto_save();
             s.show_preview = ui.get_show_preview();
+            s.magnifier = [Magnifier::Always, Magnifier::WithCtrl, Magnifier::Never][ui.get_magnifier().clamp(0, 2) as usize];
             s.highlights = [Highlights::Crisp, Highlights::Balanced, Highlights::Detail][ui.get_highlights().clamp(0, 2) as usize];
             s.gif_fps = at(&FPS, ui.get_fps());
             s.gif_max_secs = at(&LENGTHS, ui.get_max_len());

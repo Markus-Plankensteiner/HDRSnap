@@ -48,6 +48,31 @@ export global Icons {
     out property <string> clock: "M3.5 12 A8.5 8.5 0 0 1 20.5 12 A8.5 8.5 0 0 1 3.5 12 Z M12 7 L12 12 L15.5 14";
 }
 
+export struct ToolInfo {
+    icon: string,
+    name: string,
+    tip: string,
+}
+
+// The tools of the editor, in the order of `TOOLS` in editor.rs.
+export global Tools {
+    out property <[ToolInfo]> all: [
+        { icon: Icons.select, name: "Select", tip: "Select and move (V, or hold Ctrl)" },
+        { icon: Icons.arrow, name: "Arrow", tip: "Arrow (A)" },
+        { icon: Icons.line, name: "Line", tip: "Line (L)" },
+        { icon: Icons.box, name: "Box", tip: "Box (B)" },
+        { icon: Icons.ellipse, name: "Ellipse", tip: "Ellipse (E)" },
+        { icon: Icons.pen, name: "Pen", tip: "Pen (P)" },
+        { icon: Icons.marker, name: "Highlighter", tip: "Highlighter (H)" },
+        { icon: Icons.text, name: "Text", tip: "Text (T)" },
+        { icon: Icons.step, name: "Numbered step", tip: "Numbered step (N)" },
+        { icon: Icons.blur, name: "Blur", tip: "Blur (U)" },
+        { icon: Icons.pixelate, name: "Pixelate", tip: "Pixelate (X)" },
+        { icon: Icons.redact, name: "Solid bar", tip: "Redact with a solid bar (R)" },
+        { icon: Icons.crop, name: "Crop", tip: "Crop (C)" },
+    ];
+}
+
 export component Icon inherits Rectangle {
     in property <string> d;
     in property <color> tint: Theme.text;

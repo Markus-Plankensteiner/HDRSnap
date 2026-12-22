@@ -1,5 +1,6 @@
 //! User settings, stored as JSON in %LOCALAPPDATA%\HDRSnap.
 
+use crate::annotate::Tool;
 use crate::geom::RectI;
 use crate::winutil::*;
 use anyhow::{Context, Result};
@@ -30,6 +31,15 @@ impl Highlights {
     }
 }
 
+/// When the selection shows the enlarged pixels next to the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Magnifier {
+    Always,
+    /// Only while Ctrl is held.
+    WithCtrl,
+    Never,
+}
+
 /// What the Snipping Tool registry value was before HDRSnap changed it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Backup {
@@ -53,6 +63,9 @@ pub struct Settings {
     pub gif_max_secs: u32,
     pub gif_countdown: u32,
     pub gif_cursor: bool,
+    pub magnifier: Magnifier,
+    /// Editor tools the user switched off. Kept as the ones to hide, so tools added later show up by themselves.
+    pub hidden_tools: Vec<Tool>,
     /// Last choice in the editor, used for the next picture.
     pub text_outline: bool,
     pub use_print_screen: bool,
@@ -76,6 +89,8 @@ impl Default for Settings {
             gif_max_secs: 60,
             gif_countdown: 3,
             gif_cursor: true,
+            magnifier: Magnifier::Always,
+            hidden_tools: vec![],
             text_outline: false,
             use_print_screen: true,
             last_area: None,
@@ -132,6 +147,18 @@ impl Settings {
         std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
         std::fs::rename(&tmp, p)?;
         Ok(())
+    }
+
+    /// Selecting always stays: the editor returns to it by itself, and it can do no harm to the picture.
+    pub fn shows_tool(&self, t: Tool) -> bool {
+        t == Tool::Select || !self.hidden_tools.contains(&t)
+    }
+
+    pub fn show_tool(&mut self, t: Tool, on: bool) {
+        self.hidden_tools.retain(|h| *h != t);
+        if !on && t != Tool::Select {
+            self.hidden_tools.push(t);
+        }
     }
 
     /// A free file name in the save folder, which is created when missing.
@@ -258,7 +285,7 @@ mod tests {
     fn saves_loads_and_survives_damage() {
         let dir = std::env::temp_dir().join(format!("hdrsnap_settings_{}", std::process::id()));
         let p = dir.join("settings.json");
-        let s = Settings { gif_fps: 33, snipping_backup: Backup::Missing, last_area: Some(RectI::new(-5, 0, 10, 20)), ..Default::default() };
+        let s = Settings { gif_fps: 33, snipping_backup: Backup::Missing, last_area: Some(RectI::new(-5, 0, 10, 20)), magnifier: Magnifier::WithCtrl, hidden_tools: vec![Tool::Blur, Tool::Crop], ..Default::default() };
         s.save_to(&p).unwrap();
         // Everything has to survive, above all the backup of the Windows setting that uninstalling needs.
         assert_eq!(Settings::load_from(&p), s);
@@ -270,6 +297,22 @@ mod tests {
         std::fs::write(&p, br#"{"gif_fps": 9000}"#).unwrap();
         assert_eq!(Settings::load_from(&p).gif_fps, 50);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn tools_can_be_hidden_except_select() {
+        let mut s = Settings::default();
+        assert!(s.shows_tool(Tool::Blur));
+        s.show_tool(Tool::Blur, false);
+        s.show_tool(Tool::Blur, false);
+        s.show_tool(Tool::Select, false);
+        assert_eq!(s.hidden_tools, [Tool::Blur]);
+        assert!(!s.shows_tool(Tool::Blur) && s.shows_tool(Tool::Arrow) && s.shows_tool(Tool::Select));
+        s.show_tool(Tool::Blur, true);
+        assert_eq!(s, Settings::default());
+        // Not even a file changed by hand takes it away.
+        s.hidden_tools = vec![Tool::Select];
+        assert!(s.shows_tool(Tool::Select));
     }
 
     #[test]

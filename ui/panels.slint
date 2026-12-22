@@ -1,5 +1,5 @@
 import { AboutSlint, ScrollView } from "std-widgets.slint";
-import { Theme, Icons, Icon, IconButton, Btn, Toggle, Segments, TipLayer } from "theme.slint";
+import { Theme, Icons, Icon, IconButton, Btn, Toggle, Segments, TipLayer, Tools } from "theme.slint";
 
 component Row inherits Rectangle {
     in property <string> title;
@@ -26,6 +26,24 @@ component Card inherits Rectangle {
     border-width: 1px;
     border-color: Theme.line;
     VerticalLayout { padding-top: 4px; padding-bottom: 4px; @children }
+}
+
+// One editor tool with its switch. Two columns of these fit into a card.
+component ToolRow inherits Rectangle {
+    in property <int> id;
+    in property <bool> on;
+    callback toggled(bool);
+    height: 42px;
+    // The same for all, so both columns get the same width.
+    preferred-width: 200px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { d: Tools.all[root.id].icon; tint: Theme.muted; } }
+        Text { text: Tools.all[root.id].name; color: Theme.text; font-size: 13.5px; vertical-alignment: center; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; Toggle { label: Tools.all[root.id].name; checked: root.on; toggled(v) => { root.toggled(v); } } }
+    }
 }
 
 component Head inherits Text {
@@ -56,12 +74,15 @@ export component SettingsWindow inherits Window {
     in-out property <bool> auto-copy;
     in-out property <bool> auto-save;
     in-out property <bool> show-preview;
+    in-out property <int> magnifier;
+    in property <[bool]> tools-hidden;
     in-out property <int> highlights;
     in-out property <int> fps;
     in-out property <int> max-len;
     in-out property <int> countdown;
     in-out property <bool> cursor;
     callback changed-any;
+    callback tool-toggled(int, bool);
     callback set-snipping(bool);
     callback set-autostart(bool);
     callback pick-folder;
@@ -99,6 +120,25 @@ export component SettingsWindow inherits Window {
                     VerticalLayout { alignment: center; Toggle { label: "Save automatically"; checked <=> root.auto-save; toggled => { root.changed-any(); } } }
                 } }
                 Row { title: "Show a preview in the corner"; Toggle { label: "Show preview"; checked <=> root.show-preview; toggled => { root.changed-any(); } } }
+            }
+            Head { text: "SELECTION"; }
+            Card {
+                Row { title: "Zoomed view next to the pointer"; detail: "Enlarges the pixels at the pointer while you select."; Segments { options: ["Always", "Hold Ctrl", "Never"]; current <=> root.magnifier; picked => { root.changed-any(); } } }
+            }
+            Head { text: "EDITOR TOOLS"; }
+            Card {
+                Row { title: "Show only the tools you need"; detail: "Tools that are off disappear from the editor, and their keys do nothing. Select always stays."; }
+                HorizontalLayout {
+                    // Everything after Select, half of it in each column.
+                    for column in 2: VerticalLayout {
+                        horizontal-stretch: 1;
+                        for n in 6: ToolRow {
+                            id: 1 + column * 6 + n;
+                            on: !root.tools-hidden[self.id];
+                            toggled(v) => { root.tool-toggled(self.id, v); }
+                        }
+                    }
+                }
             }
             Head { text: "HDR"; }
             Card {
