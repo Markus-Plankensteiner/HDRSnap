@@ -4,13 +4,15 @@ import { Theme, Icons, Icon, IconButton, Btn, Toggle, Segments, TipLayer, Tools 
 component Row inherits Rectangle {
     in property <string> title;
     in property <string> detail;
-    min-height: detail == "" ? 48px : 60px;
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
         spacing: 16px;
+        // Only the text sets the height, so its distance to the outline is the same in every row. With the 4px of the
+        // card it is 16px, like on the sides. The controls are lower than the smallest row and sit in its middle.
         VerticalLayout {
-            alignment: center;
+            padding-top: 12px;
+            padding-bottom: 12px;
             spacing: 3px;
             horizontal-stretch: 1;
             Text { text: root.title; color: Theme.text; font-size: 13.5px; }
@@ -155,7 +157,7 @@ export component SettingsWindow inherits Window {
             Head { text: "ABOUT"; }
             Card {
                 Row { title: "HDRSnap " + root.version; detail: "Screenshots and GIFs that look right on HDR screens."; HorizontalLayout { spacing: 8px; Btn { text: "History"; clicked => { root.open-history(); } } Btn { text: "Open folder"; clicked => { root.open-folder(); } } } }
-                HorizontalLayout { alignment: start; padding: 12px; AboutSlint { width: 180px; height: 90px; } }
+                HorizontalLayout { alignment: start; padding: 12px; padding-left: 16px; AboutSlint { width: 180px; height: 90px; } }
             }
         }
     }

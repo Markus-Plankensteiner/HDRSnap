@@ -480,7 +480,7 @@ fn main() -> anyhow::Result<()> {
         snap(set.window(), "settings.png");
         snap(hist.window(), "history.png");
         // Arrow off and on again, Blur on, then the zoomed view.
-        for at in [(318.0, 756.0), (318.0, 756.0), (658.0, 840.0), (650.0, 601.0)] {
+        for at in [(318.0, 759.0), (318.0, 759.0), (658.0, 843.0), (650.0, 603.0)] {
             click(set.window(), at);
         }
         let t = toggled.borrow().clone();
