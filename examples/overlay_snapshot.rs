@@ -69,5 +69,9 @@ fn main() -> Result<()> {
     render_offscreen(&frame, &st, 0, 1.5, Some(sw(&st)?))?.save_png(&out.join("overlay_drag_gif.png"))?;
     st.magnify = false;
     render_offscreen(&frame, &st, 0, 1.5, None)?.save_png(&out.join("overlay_no_magnifier.png"))?;
+    st.drag_from = None;
+    st.cursor = (560, 500);
+    st.media = Media::Text;
+    render_offscreen(&frame, &st, 0, 1.0, None)?.save_png(&out.join("overlay_text.png"))?;
     Ok(())
 }

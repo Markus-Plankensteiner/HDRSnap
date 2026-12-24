@@ -87,6 +87,51 @@ export component PreviewWindow inherits Window {
     }
 }
 
+// Shown in the corner after copying text. As large as the preview.
+export component TextNote inherits Window {
+    title: "HDRSnap text";
+    no-frame: true;
+    always-on-top: true;
+    width: 300px;
+    height: 226px;
+    background: Theme.panel;
+    default-font-family: Theme.font;
+    default-font-size: 12.5px;
+    in property <string> text;
+    in property <string> status;
+    out property <bool> hovered: all.has-hover || b.hover;
+    callback dismiss;
+
+    Rectangle { border-width: 1px; border-color: Theme.line; border-radius: 8px; }
+    all := TouchArea { clicked => { root.dismiss(); } }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 6px;
+            clip: true;
+            background: #101115;
+            if root.text != "": Text {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                height: parent.height - 16px;
+                text: root.text;
+                color: Theme.text;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            if root.text == "": Icon { d: Icons.text; size: 40px; tint: Theme.muted; }
+        }
+        Text { text: root.status; color: Theme.muted; overflow: elide; height: 16px; }
+        HorizontalLayout {
+            height: 30px;
+            b := Small { icon: Icons.close; text: "Close"; clicked => { root.dismiss(); } }
+        }
+    }
+}
+
 // A picture that stays on top of other windows.
 export component PinWindow inherits Window {
     title: "HDRSnap pin";

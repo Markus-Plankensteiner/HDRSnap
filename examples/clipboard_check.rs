@@ -67,13 +67,14 @@ fn main() {
         check(DragQueryFileW(d, u32::MAX, None) == 1 && String::from_utf16_lossy(&name[..n]) == p.to_string_lossy(), "file format names the file");
         let _ = CloseClipboard();
 
-        copy_text("#ff8800 ü").unwrap();
+        let text = "#ff8800 ü\tsecond column\r\nsecond line";
+        copy_text(text).unwrap();
         OpenClipboard(None).unwrap();
         let g = HGLOBAL(GetClipboardData(13).unwrap().0);
         let t = PCWSTR(GlobalLock(g) as *const u16).to_string().unwrap();
         let _ = GlobalUnlock(g);
         let _ = CloseClipboard();
-        check(t == "#ff8800 ü", "text");
+        check(t == text, "text, with its columns and lines");
         let _ = std::fs::remove_file(&p);
     }
 }

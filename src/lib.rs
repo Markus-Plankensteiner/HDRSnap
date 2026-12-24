@@ -8,6 +8,7 @@ pub mod frames;
 pub mod geom;
 pub mod gifio;
 pub mod image8;
+pub mod ocr;
 pub mod overlay;
 pub mod recorder;
 pub mod render;

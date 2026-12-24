@@ -19,10 +19,17 @@ decides how much: "Crisp whites" keeps white brightest, "More detail" keeps the 
 
 Alt + Print Screen and Win + Print Screen stay with Windows. So does Win + Shift + S.
 
-**In the selection:** drag for an area, or click a window. Enter captures what is highlighted, F the whole screen,
-R the last area. G switches between picture and GIF, C copies the color under the pointer, the arrow keys move the
-pointer by one pixel (with Shift by ten), Esc closes. The zoomed view next to the pointer can be turned off in the
-settings, or set to appear only while you hold Ctrl.
+**In the selection:** drag for an area, or click a window. Enter captures what is highlighted, F the whole screen, R
+the last area. G switches between picture and GIF, T between picture and text, C copies the color under the pointer,
+the arrow keys move the pointer by one pixel (with Shift by ten), Esc closes. The zoomed view next to the pointer
+can be turned off in the settings, or set to appear only while you hold Ctrl.
+
+**Text:** press T in the selection, or choose "Text" at the top, and pick an area. HDRSnap copies the text in it
+instead of a picture. Rows stay rows, and the columns of a table are separated by tabs, so they can be pasted into a
+spreadsheet. Two columns of running text are read across, so select them one at a time. Characters that look alike,
+such as l and 1 or O and 0, can be mixed up, so check numbers and codes. The recognition is part of Windows and reads
+the first of your Windows languages that it supports. You can add languages in the Windows settings under Time &
+language.
 
 **In the editor:** V select, A arrow, L line, B box, E ellipse, P pen, H highlighter, T text, N numbered step, U
 blur, X pixelate, R solid bar, C crop. Hold Ctrl and drag to move something without changing the tool. Double
@@ -83,6 +90,7 @@ shortcut" prevents that.
 | `hdr_roundtrip` | Colors on the real screen against known values |
 | `overlay_snapshot`, `ui_snapshots` | Pictures of every window, and the editor driven by simulated input |
 | `clipboard_check` | Clipboard contents, on a private clipboard |
+| `text_check` | Text recognition on the sample picture. Needs English among the Windows languages |
 | `printscreen_e2e`, `app_e2e` | Real key presses and mouse input. They wait until the computer is idle |
 | `record_bench` | Recording and GIF speed for a full screen |
 
@@ -93,6 +101,7 @@ shortcut" prevents that.
 | `capture.rs`, `tonemap.rs` | Screen capture and conversion from HDR |
 | `shell.rs`, `overlay.rs` | Keys, tray icon and the selection |
 | `recorder.rs`, `frames.rs`, `gifio.rs`, `export.rs` | Recording, storage and GIF files |
+| `ocr.rs` | Text recognition |
 | `annotate.rs`, `render.rs`, `editor.rs` | Editing |
 | `app.rs`, `ui/` | Windows, preview, pins, history and settings |
 

@@ -23,6 +23,8 @@ use windows::core::*;
 pub enum Event {
     Shot(Image8, RectI),
     Gif { monitor: String, rect: RectI },
+    /// The user wants the text in this picture.
+    Text(Image8, RectI),
     /// The user wants a fresh overlay after some seconds.
     Delay { secs: u32, media: Media },
     StopRecording,
@@ -343,6 +345,7 @@ fn allow_dark_menus() {
 const MENU: &[(usize, &str)] = &[
     (1, "Screenshot\tPrint Screen"),
     (2, "Record GIF\tCtrl+Print Screen"),
+    (10, "Copy text from the screen"),
     (3, "Repeat last area\tShift+Print Screen"),
     (0, ""),
     (4, "Screenshot in 3 seconds"),
@@ -426,6 +429,10 @@ fn main_loop(shell: &Shell, rx: Receiver<Cmd>, mut cfg: Config, on: &dyn Fn(Even
                 cfg.last = Some(rect);
                 on(Event::Gif { monitor, rect });
             }
+            Ok(Outcome::Text(img, rect)) => {
+                cfg.last = Some(rect);
+                on(Event::Text(img, rect));
+            }
             Ok(Outcome::Delay { secs, media }) => on(Event::Delay { secs, media }),
             Ok(Outcome::ColorCopied(c)) => on(Event::ColorCopied(c)),
             Err(e) => on(Event::Error(format!("The screen could not be captured: {e:#}"))),
@@ -479,6 +486,7 @@ fn main_loop(shell: &Shell, rx: Receiver<Cmd>, mut cfg: Config, on: &dyn Fn(Even
                     7 => on(Event::Folder),
                     8 => on(Event::Settings),
                     9 => on(Event::Quit),
+                    10 => open(Media::Text, &mut cfg),
                     _ => {}
                 },
                 (MSG_ACTION, n) if n > ACT_HOOK => hotkey((n - ACT_HOOK) as i32, &mut cfg),

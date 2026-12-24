@@ -9,7 +9,7 @@ use crate::overlay::Media as Kind;
 use crate::settings::{self, Highlights, Magnifier, Settings};
 use crate::shell::{self, Cmd, Event, HotkeyState, Shell};
 use crate::ui::*;
-use crate::{clipboard, export, recorder, winutil};
+use crate::{clipboard, export, ocr, recorder, winutil};
 use anyhow::Result;
 use slint::{ComponentHandle, Model, ModelRc, PhysicalPosition, PhysicalSize, SharedString, Timer, TimerMode, VecModel};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -51,6 +51,13 @@ struct Preview {
     closed: Arc<AtomicBool>,
 }
 
+/// Shows what became of the text in an area.
+struct Note {
+    ui: TextNote,
+    left_ms: Cell<i64>,
+    timer: Timer,
+}
+
 struct Pin {
     ui: PinWindow,
     id: u64,
@@ -70,6 +77,7 @@ pub struct App {
     shell: Shell,
     hotkeys: Cell<HotkeyState>,
     preview: RefCell<Option<Preview>>,
+    note: RefCell<Option<Note>>,
     pins: RefCell<Vec<Pin>>,
     editors: RefCell<Vec<(u64, Rc<Editor>)>>,
     rec: RefCell<Option<Recording>>,
@@ -94,6 +102,7 @@ pub fn run(background: bool, open_settings: bool) -> Result<()> {
         shell,
         hotkeys: Cell::new(HotkeyState::Off),
         preview: RefCell::new(None),
+        note: RefCell::new(None),
         pins: Default::default(),
         editors: Default::default(),
         rec: RefCell::new(None),
@@ -118,6 +127,7 @@ pub fn run(background: bool, open_settings: bool) -> Result<()> {
     drop(app.editors.take());
     drop(app.pins.take());
     drop(app.preview.take());
+    drop(app.note.take());
     drop(app.settings_ui.take());
     drop(app.history.take());
     crate::render::release();
@@ -151,6 +161,7 @@ impl App {
         match e {
             Event::Shot(img, rect) => self.shot(img, rect),
             Event::Gif { monitor, rect } => self.start_recording(monitor, rect),
+            Event::Text(img, rect) => self.read_text(img, rect),
             Event::Delay { secs, media } => self.start_delay(secs, media),
             Event::StopRecording => self.stop_recording(),
             Event::ColorCopied(c) => {
@@ -250,6 +261,64 @@ impl App {
         });
     }
 
+    // ---- text
+
+    fn read_text(self: &Rc<Self>, img: Image8, rect: RectI) {
+        self.remember_area(rect);
+        self.close_preview();
+        let job = Job::new();
+        std::thread::spawn(move || {
+            let _job = job;
+            crate::capture::init_thread();
+            let r = ocr::read(&img).and_then(|t| {
+                if !t.is_empty() {
+                    clipboard::copy_text(&t)?;
+                }
+                Ok(t)
+            });
+            on_ui(move |a| match r {
+                // Without this, nobody would notice that the clipboard still holds something else.
+                Ok(t) if t.is_empty() => a.show_note("", "No text found. Nothing was copied.", rect),
+                Ok(t) if a.settings.borrow().show_preview => {
+                    let n = t.lines().count();
+                    a.show_note(&t, &format!("Copied  ·  {n} {}", if n == 1 { "line" } else { "lines" }), rect);
+                }
+                Ok(_) => {}
+                Err(e) => a.event(Event::Error(format!("The text could not be copied: {e:#}"))),
+            });
+        });
+    }
+
+    fn show_note(self: &Rc<Self>, text: &str, status: &str, rect: RectI) {
+        self.close_preview();
+        let Ok(ui) = helper(TextNote::new) else { return };
+        // More does not fit, and laying out a whole page takes time.
+        ui.set_text(text.lines().take(12).map(|l| l.chars().take(200).collect::<String>() + "\n").collect::<String>().trim_end().into());
+        ui.set_status(status.into());
+        to_corner(ui.window(), rect);
+        ui.on_dismiss(|| with_app(|a| a.close_preview()));
+        if ui.show().is_err() {
+            return;
+        }
+        with_hwnd(&ui, float);
+        let timer = Timer::default();
+        timer.start(TimerMode::Repeated, Duration::from_millis(200), || {
+            with_app(|a| {
+                let done = a.note.borrow().as_ref().is_some_and(|n| {
+                    if !n.ui.get_hovered() {
+                        n.left_ms.set(n.left_ms.get() - 200);
+                    }
+                    n.left_ms.get() <= 0
+                });
+                if done {
+                    a.close_preview();
+                }
+            })
+        });
+        let left = self.settings.borrow().preview_secs as i64 * 1000;
+        *self.note.borrow_mut() = Some(Note { ui, left_ms: Cell::new(left), timer });
+    }
+
     /// Files are written; tell the preview and history about it.
     fn captured(self: &Rc<Self>, id: u64, path: Option<PathBuf>, status: &str, failed: bool) {
         let shown = self.preview.borrow().as_ref().is_some_and(|p| p.id == id);
@@ -274,10 +343,7 @@ impl App {
         ui.set_gif(media.is_gif());
         ui.set_status(status.into());
         ui.set_ready(false);
-        let (area, k) = winutil::work_area((rect.l + rect.r) / 2, (rect.t + rect.b) / 2);
-        let (w, h) = ((300.0 * k) as i32, (226.0 * k) as i32);
-        let m = (16.0 * k) as i32;
-        ui.window().set_position(PhysicalPosition::new(area.r - w - m, area.b - h - m));
+        let k = to_corner(ui.window(), rect);
         let anim = Timer::default();
         let (tw, th) = ((280.0 * k) as u32, (140.0 * k) as u32);
         match &media {
@@ -299,12 +365,7 @@ impl App {
         if ui.show().is_err() {
             return;
         }
-        with_hwnd(&ui, move |h| {
-            winutil::make_tool_window(h, true);
-            winutil::round_corners(h);
-            // Keeps it out of the next screenshot.
-            winutil::exclude_from_capture(h);
-        });
+        with_hwnd(&ui, float);
         let timer = Timer::default();
         timer.start(TimerMode::Repeated, Duration::from_millis(200), || {
             with_app(|a| {
@@ -332,6 +393,13 @@ impl App {
             p.timer.stop();
             p.anim.stop();
             let _ = p.ui.hide();
+        }
+        let n = self.note.borrow_mut().take();
+        if let Some(n) = n {
+            n.timer.stop();
+            let _ = n.ui.hide();
+            // Its own callback may still be running.
+            Timer::single_shot(Duration::from_millis(50), move || drop(n));
         }
     }
 
@@ -570,11 +638,7 @@ impl App {
         let bar = helper(RecorderBar::new).ok()?;
         bar.window().set_position(PhysicalPosition::new(x - (134.0 * k) as i32, y));
         bar.show().ok()?;
-        with_hwnd(&bar, |h| {
-            winutil::make_tool_window(h, true);
-            winutil::round_corners(h);
-            winutil::exclude_from_capture(h);
-        });
+        with_hwnd(&bar, float);
         Some(bar)
     }
 
@@ -981,6 +1045,21 @@ fn with_app(f: impl FnOnce(&Rc<App>)) {
     if let Some(a) = app {
         f(&a)
     }
+}
+
+/// Puts a preview into the lower right corner of the screen with the captured area. Returns the scaling there.
+fn to_corner(w: &slint::Window, rect: RectI) -> f32 {
+    let (area, k) = winutil::work_area((rect.l + rect.r) / 2, (rect.t + rect.b) / 2);
+    let px = |v: f32| (v * k) as i32;
+    w.set_position(PhysicalPosition::new(area.r - px(300.0) - px(16.0), area.b - px(226.0) - px(16.0)));
+    k
+}
+
+/// For windows next to the work of the user: no focus, and not in the next screenshot.
+fn float(h: HWND) {
+    winutil::make_tool_window(h, true);
+    winutil::round_corners(h);
+    winutil::exclude_from_capture(h);
 }
 
 fn count_down(t: &Timer, bar: &RecorderBar, secs: u32, done: impl Fn() + 'static) {

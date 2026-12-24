@@ -60,6 +60,7 @@ Commands for Git Bash, run in the project folder:
 | `cargo run --example ui_snapshots -- examples/sample.png target/checks/ui` | After changes to the editor or any window | Works off screen and does not disturb the user. Look at the pictures too, not only at the `ok` lines |
 | `cargo run --example overlay_snapshot -- target/checks/overlay` | After changes to the selection | Draws it into picture files, nothing appears on screen |
 | `cargo run --example clipboard_check` | After changes to copying | Uses a clipboard of its own |
+| `cargo run --example text_check` | After changes to text recognition | Needs English among the Windows languages. With a picture as argument it prints the text in it |
 | `cargo run --example hdr_roundtrip` | After changes to capture or colors | Shows two small windows for a moment. Needs an HDR screen for the highlights |
 | `cargo run --example record_bench` | After changes to recording | Speed for a full screen |
 | `target/debug/examples/app_e2e.exe target/release/hdrsnap.exe target/checks/e2e 5000 120` | Before a release, or after changes to keys, preview or quitting | Real key presses and mouse input. Build it first with `cargo build --example app_e2e` |
@@ -81,8 +82,8 @@ Rules for new tests:
   selection is open.
 - **Thread "keys":** only the keyboard hook. Windows silently drops hooks that answer slowly, so nothing else belongs
   there.
-- **Recording, saving and GIF export** each use threads of their own. `JOBS` in `app.rs` counts unfinished saves so that
-  quitting can ask first.
+- **Recording, saving, reading text and GIF export** each use threads of their own. `JOBS` in `app.rs` counts unfinished
+  saves so that quitting can ask first.
 - **Editing:** `annotate.rs` holds the document, tools and undo without any window code, so put logic there and test it
   there. `editor.rs` connects it to the window, `render.rs` draws it for the screen and for the exported file.
 
@@ -108,7 +109,7 @@ Rules for new tests:
 
 ## Scope
 
-Set aside for now, so ask before building any of it: text recognition, MP4, saving the original HDR data, scrolling
+Set aside for now, so ask before building any of it: MP4, saving the original HDR data, scrolling
 capture, showing clicks and keys in recordings, spotlight and background styling. Win + Shift + S stays with Snipping
 Tool on purpose.
 

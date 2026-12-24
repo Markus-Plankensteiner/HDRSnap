@@ -28,10 +28,15 @@ windows-core = "0.62"
 windows-numerics = "0.3"
 windows = { version = "0.62", features = [
     "Foundation",
+    "Foundation_Collections",
+    "Globalization",
     "Graphics",
     "Graphics_Capture",
     "Graphics_DirectX",
     "Graphics_DirectX_Direct3D11",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
     "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Graphics_Direct2D",

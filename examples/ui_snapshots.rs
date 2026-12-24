@@ -434,6 +434,18 @@ fn main() -> anyhow::Result<()> {
     pv.set_status("Copied  ·  Saved".into());
     off(pv.window(), None);
     pv.show()?;
+    let note = helper(TextNote::new)?;
+    note.set_text("Customer 1042\tperson2@example.com\nThis line is too long for the small window, so it has to continue on the next one.\nThird\nFourth\nFifth\nSixth\nSeventh\nEighth".into());
+    note.set_status("Copied  ·  8 lines".into());
+    off(note.window(), None);
+    note.show()?;
+    let none = helper(TextNote::new)?;
+    none.set_status("No text found. Nothing was copied.".into());
+    let closed = Rc::new(RefCell::new(0));
+    let n = closed.clone();
+    none.on_dismiss(move || *n.borrow_mut() += 1);
+    off(none.window(), None);
+    none.show()?;
     let bar = helper(RecorderBar::new)?;
     bar.set_time("0:07.4".into());
     off(bar.window(), None);
@@ -473,6 +485,10 @@ fn main() -> anyhow::Result<()> {
     hist.show()?;
     step!(300, [snap], {
         snap(pv.window(), "preview.png");
+        snap(note.window(), "text.png");
+        snap(none.window(), "text_none.png");
+        click(none.window(), (150.0, 200.0));
+        check(*closed.borrow() == 1, "the Close button of the text window closes it once".into());
         snap(bar.window(), "bar.png");
         snap(bar2.window(), "bar_countdown.png");
         pin.window().dispatch_event(E::PointerMoved { position: P::new(200.0, 100.0) });

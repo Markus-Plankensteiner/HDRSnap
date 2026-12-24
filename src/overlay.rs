@@ -32,6 +32,8 @@ use windows_numerics::Vector2;
 pub enum Media {
     Image,
     Gif,
+    /// The text in the area instead of a picture of it.
+    Text,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +49,8 @@ pub enum Outcome {
     Image(Image8, RectI),
     /// Record this desktop area, which lies on the named monitor.
     Gif { monitor: String, rect: RectI },
+    /// Read the text in this picture of a desktop area.
+    Text(Image8, RectI),
     /// Close, wait, then start over with a fresh picture.
     Delay { secs: u32, media: Media },
     ColorCopied(String),
@@ -64,6 +68,7 @@ pub struct Options {
 pub enum Button {
     Image,
     Gif,
+    Text,
     Area,
     Window,
     Screen,
@@ -73,7 +78,7 @@ pub enum Button {
 }
 
 const GROUPS: &[&[(Button, &str, &str)]] = &[
-    &[(Button::Image, "\u{E722}", "Screenshot"), (Button::Gif, "\u{E714}", "GIF")],
+    &[(Button::Image, "\u{E722}", "Screenshot"), (Button::Gif, "\u{E714}", "GIF"), (Button::Text, "\u{E8D2}", "Text")],
     &[(Button::Area, "\u{F407}", "Area"), (Button::Window, "\u{E737}", "Window"), (Button::Screen, "\u{E7F4}", "Screen")],
     &[(Button::Repeat, "\u{E72C}", "Last area")],
     &[(Button::Delay(3), "\u{E916}", "3s"), (Button::Delay(5), "\u{E916}", "5s"), (Button::Delay(10), "\u{E916}", "10s")],
@@ -450,6 +455,7 @@ impl Painter {
             let on = match b {
                 Button::Image => st.media == Media::Image,
                 Button::Gif => st.media == Media::Gif,
+                Button::Text => st.media == Media::Text,
                 Button::Area => st.pick == Pick::Area,
                 Button::Window => st.pick == Pick::Window,
                 Button::Screen => st.pick == Pick::Screen,
@@ -472,6 +478,7 @@ impl Painter {
         let hint = match (st.pick, st.media) {
             (Pick::Area, Media::Image) => "Drag to select an area, or click a window.  Esc cancels",
             (Pick::Area, Media::Gif) => "Drag the area to record, or click a window.  Esc cancels",
+            (Pick::Area, Media::Text) => "Drag over the text to copy, or click a window.  Esc cancels",
             (Pick::Window, _) => "Click a window.  Esc cancels",
             (Pick::Screen, _) => "Click a screen.  Esc cancels",
         };
@@ -823,7 +830,7 @@ pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
         drag_from: None,
         hover: None,
         bar_monitor: 0,
-        last: opt.last.filter(|r| monitors.iter().any(|m| m.intersect(r) == *r) || opt.media == Media::Image),
+        last: opt.last.filter(|r| monitors.iter().any(|m| m.intersect(r) == *r) || opt.media != Media::Gif),
         monitors,
         windows,
         magnify: magnify(opt.magnifier),
@@ -871,6 +878,7 @@ pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
             let i = if matches!(target, Target::Window(_)) { st.monitor_at(st.cursor) } else { st.monitor_at(mid) };
             return Ok(Outcome::Gif { monitor: panes[i].mon.name.clone(), rect: rect.intersect(&st.monitors[i]) });
         }
+        let done = if st.media == Media::Text { Outcome::Text } else { Outcome::Image };
         if let Target::Window(i) = target
             && st.is_covered(i)
         {
@@ -887,12 +895,12 @@ pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
                 Ok(img)
             });
             if let Ok(img) = direct {
-                return Ok(Outcome::Image(img, rect.intersect(&st.desktop())));
+                return Ok(done(img, rect.intersect(&st.desktop())));
             }
         }
         let rect = rect.intersect(&st.desktop());
         let frames: Vec<_> = panes.iter().map(|p| (&p.frame, p.mon.rect)).collect();
-        Ok(Outcome::Image(crop_frames(&frames, rect, opt.knee)?, rect))
+        Ok(done(crop_frames(&frames, rect, opt.knee)?, rect))
     };
 
     let bar_scale = panes[st.bar_monitor].mon.scale();
@@ -965,6 +973,7 @@ pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
                     match hit {
                         Some(Button::Image) => st.media = Media::Image,
                         Some(Button::Gif) => st.media = Media::Gif,
+                        Some(Button::Text) => st.media = Media::Text,
                         Some(Button::Area) => st.pick = Pick::Area,
                         Some(Button::Window) => st.pick = Pick::Window,
                         Some(Button::Screen) => st.pick = Pick::Screen,
@@ -1019,6 +1028,7 @@ pub fn run(cap: &Capturer, opt: &Options) -> Result<Outcome> {
                     VK_UP => nudge(0, -step),
                     VK_DOWN => nudge(0, step),
                     VK_G => st.media = if st.media == Media::Gif { Media::Image } else { Media::Gif },
+                    VK_T => st.media = if st.media == Media::Text { Media::Image } else { Media::Text },
                     VK_F => return shoot(&st, Target::Rect(st.monitors[st.monitor_at(st.cursor)])),
                     VK_R => {
                         if let Some(r) = st.last {
@@ -1079,10 +1089,12 @@ mod tests {
     }
 
     #[test]
-    fn drag_spans_monitors_for_images_only() {
+    fn drag_spans_monitors_except_for_gifs() {
         let mut s = state();
         s.drag_from = Some((1800, 500));
         s.cursor = (2099, 599);
+        assert_eq!(s.target_rect(), RectI::new(1800, 500, 2100, 600));
+        s.media = Media::Text;
         assert_eq!(s.target_rect(), RectI::new(1800, 500, 2100, 600));
         s.media = Media::Gif;
         assert_eq!(s.target_rect(), RectI::new(1800, 500, 1920, 600));

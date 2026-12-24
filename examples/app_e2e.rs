@@ -250,6 +250,24 @@ fn test(out: &Path, pid: u32) {
     let gone = wait(2, || class_window(w!("HDRSnapOverlay")).is_none().then_some(())).is_some();
     check(opened && gone, "Esc closes the overlay");
 
+    // Only the plain part of the pattern: without any text, the user's clipboard stays as it is.
+    let shots = files(out, "png").len();
+    press(None, VK_SNAPSHOT);
+    let opened = wait(2, overlay_open).is_some();
+    pause(150);
+    press(None, VK_T);
+    pause(50);
+    drag(a, (b.0, PAT.1 + 180));
+    let note = wait(5, || window("HDRSnap text"));
+    check(opened && note.is_some(), "T reads text instead, and a message says when there is none");
+    check(files(out, "png").len() == shots, "reading text saves no picture");
+    if let Some(p) = note {
+        pause(500);
+        let r = rect(p);
+        click((r.left + r.right) / 2, r.bottom - 25, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP);
+        check(wait(2, || window("HDRSnap text").is_none().then_some(())).is_some(), "Close closes the message");
+    }
+
     // The settings of this test show the zoomed view only while Ctrl is held.
     let cap = hdrsnap::capture::Capturer::new();
     move_to(PAT.0 + 30, PAT.1 + 30);
