@@ -29,7 +29,8 @@ instead of a picture. Rows stay rows, and the columns of a table are separated b
 spreadsheet. Two columns of running text are read across, so select them one at a time. Characters that look alike,
 such as l and 1 or O and 0, can be mixed up, so check numbers and codes. The recognition is part of Windows and reads
 the first of your Windows languages that it supports. You can add languages in the Windows settings under Time &
-language.
+language. HDRSnap lets it read up to nine cleaned-up versions of the area and takes the text most of them agree on, so
+outlined or colored text on a busy background is usually read correctly too.
 
 **In the editor:** V select, A arrow, L line, B box, E ellipse, P pen, H highlighter, T text, N numbered step, U
 blur, X pixelate, R solid bar, C crop. Hold Ctrl and drag to move something without changing the tool. Double
@@ -90,7 +91,7 @@ shortcut" prevents that.
 | `hdr_roundtrip` | Colors on the real screen against known values |
 | `overlay_snapshot`, `ui_snapshots` | Pictures of every window, and the editor driven by simulated input |
 | `clipboard_check` | Clipboard contents, on a private clipboard |
-| `text_check` | Text recognition on the sample picture. Needs English among the Windows languages |
+| `text_check` | Text recognition on the sample picture and on busy backgrounds. Needs English among the Windows languages |
 | `printscreen_e2e`, `app_e2e` | Real key presses and mouse input. They wait until the computer is idle |
 | `record_bench` | Recording and GIF speed for a full screen |
 
